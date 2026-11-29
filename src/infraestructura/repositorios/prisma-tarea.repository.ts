@@ -19,6 +19,7 @@ import { PrismaPushOutboxRepository } from './prisma-push-outbox.repository';
 import { registrarAviso } from './prisma-inapp.repository';
 import { registrarEventoFinalizacion } from './prisma-eventos-finalizacion';
 import { appendHistorial } from './prisma-historial-append';
+import { lockLedger, captureTaskReservations } from '../../adjuntos/infrastructure/transaction-helpers';
 import { camposModificados } from '../../dominio/historial/detalle';
 
 // Solo se reintenta una transacción que abandonamos explícitamente antes de escribir.
@@ -344,17 +345,22 @@ export class PrismaTareaRepository implements TareaRepository {
   async eliminar(id: string, usuarioId: string): Promise<void> {
     // ON DELETE CASCADE: subtareas (tareaPadreId), comentarios, adjuntos, tarea_etiquetas.
     await this.conUbicacionActual(id, usuarioId, () => this.prisma.$transaction(async tx => {
-      const inicial = await tx.tarea.findUnique({ where: { id }, select: { proyectoId: true } });
+      const inicial = await tx.tarea.findUnique({ where: { id }, select: { proyectoId: true, proyecto: { select: { espacioId: true } } } });
       if (!inicial) throw new NotFoundException('Tarea no encontrada');
-      const proyectos = await tx.$queryRaw<{espacioId: string; archivado: boolean}[]>`SELECT "espacioId", "archivado" FROM "proyectos" WHERE "id" = ${inicial.proyectoId} FOR SHARE`;
+      await lockLedger(tx, inicial.proyecto.espacioId);
+      // Exclusive project lock freezes child creation/moves before locking the entire
+      // family in ID order (other writers acquire project SHARE before task locks).
+      const proyectos = await tx.$queryRaw<{espacioId: string; archivado: boolean}[]>`SELECT "espacioId", "archivado" FROM "proyectos" WHERE "id" = ${inicial.proyectoId} FOR UPDATE`;
       if (!proyectos[0]) throw new NotFoundException('Tarea no encontrada');
-      const filas = await tx.$queryRaw<{proyectoId: string}[]>`SELECT "proyectoId" FROM "tareas" WHERE "id" = ${id} FOR UPDATE`;
-      if (!filas[0]) throw new NotFoundException('Tarea no encontrada');
+      const familia = await tx.$queryRaw<{id: string; proyectoId: string}[]>`SELECT "id", "proyectoId" FROM "tareas" WHERE "id" = ${id} OR "tareaPadreId" = ${id} ORDER BY "id" FOR UPDATE`;
+      const padre = familia.find(t => t.id === id);
+      if (!padre) throw new NotFoundException('Tarea no encontrada');
       await this.autorizar(tx, proyectos[0].espacioId, usuarioId);
-      if (filas[0].proyectoId !== inicial.proyectoId) throw new UbicacionCambio();
+      if (padre.proyectoId !== inicial.proyectoId) throw new UbicacionCambio();
       if (proyectos[0].archivado) throw new BadRequestException('El proyecto está archivado');
-      const hijos = await tx.$queryRaw<{id: string; proyectoId: string}[]>`SELECT "id", "proyectoId" FROM "tareas" WHERE "tareaPadreId" = ${id} ORDER BY "id" FOR UPDATE`;
+      const hijos = familia.filter(t => t.id !== id);
       if (hijos.some(h => h.proyectoId !== inicial.proyectoId)) throw new BadRequestException('Contexto de tarea no verificable');
+      await captureTaskReservations(tx, proyectos[0].espacioId, [id, ...hijos.map(t => t.id)]);
       for (const tareaId of [id, ...hijos.map(t => t.id)]) await appendHistorial(tx, { entidad: 'TAREA', entidadId: tareaId, tareaId, proyectoId: inicial.proyectoId, espacioId: proyectos[0].espacioId, usuarioId }, 'ELIMINADO');
       await tx.tarea.delete({ where: { id } });
     }));

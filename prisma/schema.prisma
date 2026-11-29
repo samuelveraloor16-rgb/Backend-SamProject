@@ -305,7 +305,10 @@ model Comentario {
 model Adjunto {
   id            String   @id @default(cuid())
   nombreArchivo String
-  url           String
+  /// Legacy únicamente: nunca publicar ni promover automáticamente.
+  url           String?
+  reservaId     String? @unique
+  reserva       ReservaAdjunto? @relation(fields: [reservaId], references: [id], onDelete: Restrict)
   mimeType      String?
   tamanoBytes   Int?
   tareaId       String
@@ -317,6 +320,102 @@ model Adjunto {
 
   @@index([tareaId])
   @@map("adjuntos")
+}
+
+enum EstadoAdjuntoPrivado {
+  CUARENTENA
+  ANALIZANDO
+  LISTO
+  RECHAZADO
+  ELIMINACION_PENDIENTE
+}
+
+/// Sin FK a padres: la última clave sobrevive a TODAS sus cascadas.
+/// SUM, correspondencia de contexto y generación monotónica requieren transacción/CAS.
+model ReservaAdjunto {
+  id String @id
+  espacioId String
+  proyectoId String
+  tareaId String
+  actorId String
+  clave String @unique
+  version String?
+  digest String?
+  evidenciaMotor String?
+  evidenciaPolitica String?
+  estado EstadoAdjuntoPrivado @default(CUARENTENA)
+  bytesContabilizados BigInt @default(5242880)
+  bytesReales BigInt?
+  slotOcupado Boolean @default(true)
+  generacion BigInt @default(0)
+  fence BigInt @default(0)
+  leaseHasta DateTime? @db.Timestamptz(3)
+  ioTerminadoEn DateTime? @db.Timestamptz(3)
+  ausenciaConfirmadaEn DateTime? @db.Timestamptz(3)
+  liberadoEn DateTime? @db.Timestamptz(3)
+  creadoEn DateTime @default(now()) @db.Timestamptz(3)
+  proximaEjecucionEn DateTime @default(now()) @db.Timestamptz(3)
+  adjunto Adjunto?
+  @@index([estado, proximaEjecucionEn])
+  @@index([espacioId, tareaId, estado])
+  @@index([actorId])
+  @@index([tareaId])
+  @@index([estado, leaseHasta])
+  @@map("reservas_adjuntos")
+}
+
+/// Acumuladores bajo lock; CHECK local NO acredita SUM de reservas.
+model LedgerAdjuntosEspacio {
+  espacioId String @id
+  bytesOcupados BigInt @default(0)
+  @@map("ledger_adjuntos_espacio")
+}
+
+model LedgerAdjuntosTarea {
+  tareaId String @id
+  espacioId String
+  slotsOcupados Int @default(0)
+  @@index([espacioId])
+  @@map("ledger_adjuntos_tarea")
+}
+
+/// HMAC con namespace/version servidor; ningún secreto o clave cliente en claro.
+model IdempotenciaAdjunto {
+  actorId String
+  operacion String
+  claveHmac String
+  recursoId String
+  contenidoHmac String
+  namespaceVersion String
+  reservaId String?
+  confirmadoEn DateTime? @db.Timestamptz(3)
+  expiraEn DateTime @db.Timestamptz(3)
+  creadoEn DateTime @default(now()) @db.Timestamptz(3)
+  @@id([actorId, operacion, claveHmac])
+  @@index([expiraEn])
+  @@map("idempotencias_adjuntos")
+}
+
+/// Standalone: expirar marcadores/borrar padres no elimina deuda ni claves.
+model OrdenEliminarAdjunto {
+  id String @id
+  reservaId String @unique
+  espacioId String
+  proyectoId String
+  tareaId String
+  clave String @unique
+  version String?
+  estado String @default("PENDIENTE")
+  generacion BigInt @default(0)
+  fence BigInt @default(0)
+  intentos Int @default(0)
+  leaseHasta DateTime? @db.Timestamptz(3)
+  proximaEjecucionEn DateTime @default(now()) @db.Timestamptz(3)
+  creadoEn DateTime @default(now()) @db.Timestamptz(3)
+  completadoEn DateTime? @db.Timestamptz(3)
+  @@index([estado, proximaEjecucionEn])
+  @@index([espacioId, tareaId])
+  @@map("ordenes_eliminar_adjuntos")
 }
 
 model Notificacion {
@@ -504,4 +603,18 @@ model CorreoOutbox {
   leaseHasta DateTime? @db.Timestamptz(3)
   @@index([estado, proximoIntentoEn])
   @@map("correo_outbox")
+}
+// Independent durable PUT identity; no destructive parent FK. Offline 2D only.
+model IntencionPutAdjunto {
+  reservaId String @id
+  clave String @unique
+  generacion BigInt
+  fence BigInt
+  digestEsperado String
+  bytesEsperados BigInt
+  nombreArchivo String
+  mimeType String
+  versionObservada String?
+  versionVerificadaEn DateTime? @db.Timestamptz(3)
+  @@map("intenciones_put_adjuntos")
 }

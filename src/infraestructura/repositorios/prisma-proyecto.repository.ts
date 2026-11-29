@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { appendHistorial } from './prisma-historial-append';
+import { lockLedger, captureTaskReservations } from '../../adjuntos/infrastructure/transaction-helpers';
 import { camposModificados } from '../../dominio/historial/detalle';
 import type {
   ProyectoRepository,
@@ -180,15 +181,20 @@ export class PrismaProyectoRepository implements ProyectoRepository {
     // ON DELETE CASCADE en el schema: tareas (y sus subtareas), comentarios, adjuntos,
     // proyecto_miembros y tarea_etiquetas se eliminan en la misma operación.
     await this.prisma.$transaction(async tx => {
+      const hint = await tx.proyecto.findUnique({ where: { id }, select: { espacioId: true } });
+      if (!hint) throw new NotFoundException('Proyecto no encontrado');
+      await lockLedger(tx, hint.espacioId);
       const filas = await tx.$queryRaw<{espacioId: string; esBandejaDeEntrada: boolean}[]>`SELECT "espacioId", "esBandejaDeEntrada" FROM "proyectos" WHERE "id" = ${id} FOR UPDATE`;
       const p = filas[0];
       if (!p) throw new NotFoundException('Proyecto no encontrado');
+      if (p.espacioId !== hint.espacioId) throw new BadRequestException('Contexto de proyecto no verificable');
       await tx.$queryRaw`SELECT "id" FROM "usuarios" WHERE "id" = ${usuarioId} FOR KEY SHARE`;
       const permisos = await tx.$queryRaw<{rol: string}[]>`SELECT "rol" FROM "membresias" WHERE "espacioId" = ${p.espacioId} AND "usuarioId" = ${usuarioId} FOR SHARE`;
       if (!permisos.length) throw new NotFoundException('Proyecto no encontrado');
       if (permisos[0]!.rol !== 'ADMINISTRADOR') throw new ForbiddenException('Se requiere rol de administrador');
       if (p.esBandejaDeEntrada) throw new BadRequestException('La Bandeja de entrada no se puede eliminar');
       const tareas = await tx.$queryRaw<{id: string}[]>`SELECT "id" FROM "tareas" WHERE "proyectoId" = ${id} ORDER BY "id" FOR UPDATE`;
+      await captureTaskReservations(tx, p.espacioId, tareas.map(t => t.id));
       for (const t of tareas) await appendHistorial(tx, { entidad: 'TAREA', entidadId: t.id, tareaId: t.id, proyectoId: id, espacioId: p.espacioId, usuarioId }, 'ELIMINADO');
       await appendHistorial(tx, { entidad: 'PROYECTO', entidadId: id, proyectoId: id, espacioId: p.espacioId, usuarioId }, 'ELIMINADO');
       await tx.proyecto.delete({ where: { id } });

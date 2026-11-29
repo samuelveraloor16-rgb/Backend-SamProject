@@ -14,7 +14,7 @@ export class PrismaHistorialRepository implements HistorialRepository {
     return conErroresTransitorios(() => this.prisma.$transaction(async tx => {
       // ReadCommitted: la consulta posterior al lock ve los commits por los que
       // esperamos. No adquirir locks de recursos después del fence (inversión).
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(151613)`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(151613)`;
       const recurso = tipo === 'PROYECTO'
         ? await tx.proyecto.findFirst({ where: { id, eliminadoEn: null, espacio: { membresias: { some: { usuarioId } } } }, select: { espacioId: true } })
         : await tx.tarea.findFirst({ where: { id, proyecto: { eliminadoEn: null, espacio: { membresias: { some: { usuarioId } } } } }, select: { proyecto: { select: { espacioId: true } } } }).then(t => t ? { espacioId: t.proyecto.espacioId } : null);

@@ -35,6 +35,18 @@ export function esDetalleGeneral(accion: unknown, detalle: unknown): boolean {
   }
 }
 
+/** Identidad de metadata real resuelta por el escritor; nunca un id de reserva inferido. */
+export function esDetalleAdjunto(accion: unknown, detalle: unknown, adjuntoId: unknown): boolean {
+  if (!objeto(detalle) || typeof adjuntoId !== 'string' || !adjuntoId.trim()
+    || detalle.adjuntoId !== adjuntoId) return false;
+  if (accion === 'ADJUNTO_ACEPTADO') return claves(detalle, ['adjuntoId', 'mimeType', 'bytes'])
+    && ['application/pdf', 'image/png', 'image/jpeg'].includes(detalle.mimeType as string)
+    && typeof detalle.bytes === 'number' && Number.isSafeInteger(detalle.bytes)
+    && detalle.bytes >= 1 && detalle.bytes <= 5242880;
+  return ['ADJUNTO_LISTO', 'ADJUNTO_ELIMINACION_SOLICITADA', 'ADJUNTO_ELIMINADO_FISICAMENTE'].includes(accion as string)
+    && claves(detalle, ['adjuntoId']);
+}
+
 /** Solo nombres, nunca valores. El llamante futuro debe leer bajo lock. */
 export function camposModificados(
   anterior: Partial<Record<CampoEditable, unknown>>,

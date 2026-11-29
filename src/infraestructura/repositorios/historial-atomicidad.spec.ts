@@ -12,30 +12,41 @@ function preparar() {
   const fecha = new Date('2026-11-27T12:00:00Z');
   const proyecto = (id: string) => ({ id, espacioId: 'e', nombre: 'privado', descripcion: null, fechaInicio: null, fechaFin: null, archivado: false, esBandejaDeEntrada: false, miembros: [{ usuarioId: 'u', usuario: { id: 'u' } }], creadoEn: fecha, actualizadoEn: fecha, eliminadoEn: null });
   const tarea = (id: string, padre: string | null = null) => ({ id, titulo: 'privado', descripcion: null, estado: 'PENDIENTE', prioridad: 'MEDIA', fechaLimite: null, fechaFinalizacion: null, proyectoId: 'p', tareaPadreId: padre, responsableId: null, etiquetas: [], responsable: null, creadoEn: fecha, actualizadoEn: fecha });
-  let state: any = { proyectos: [proyecto('p'), proyecto('q')], tareas: [tarea('t'), tarea('h', 't')], logs: [], dedicados: [], usuarios: [], espacios: [] };
+  let state: any = { proyectos: [proyecto('p'), proyecto('q')], tareas: [tarea('t'), tarea('h', 't')], logs: [], dedicados: [], usuarios: [], espacios: [], reservas: [], ordenes: [], ledgers: [] };
   let fallo = false; let falloDedicado = false; let miembro = true; let rol = 'ADMINISTRADOR';
   let contador = 0;
   const snapshot = () => structuredClone(state);
-  const completa = (row: any) => row ? ({ ...row, _count: { subtareas: state.tareas.filter((t: any) => t.tareaPadreId === row.id).length } }) : null;
-  const query = jest.fn(async (sql: TemplateStringsArray, ...v: any[]) => {
-    const s = sql.join('?');
-    if (s.includes('pg_advisory')) return [];
+  const completa = (row: any) => row ? ({ ...row, proyecto: state.proyectos.find((p: any) => p.id === row.proyectoId), _count: { subtareas: state.tareas.filter((t: any) => t.tareaPadreId === row.id).length } }) : null;
+  const query = jest.fn(async (sql: any, ...v: any[]) => {
+    const s = (sql.strings ?? sql).join('?');
+    if (sql.strings) v = sql.values;
+    if (s.includes('FROM ledger_adjuntos_espacio')) return [{ espacioId: v[0] }];
+    if (s.includes('FROM adjuntos')) return []; // These fixtures are reservations without metadata.
+    if (s.includes('FROM reservas_adjuntos')) return structuredClone(state.reservas.filter((r: any) => r.espacioId === v[0] && v.slice(1).includes(r.tareaId) && !r.liberadoEn));
+    if (s.includes('pg_advisory')) throw new Error('UnsupportedNativeDataType: void');
     if (s.includes('clock_timestamp')) return [{ ahora: fecha }];
     if (s.includes('FROM "proyectos"')) return structuredClone(state.proyectos.filter((p: any) => p.id === v[0]));
     if (s.includes('FROM "membresias"')) return miembro ? (Array.isArray(v[1]) ? v[1] : [v[1]]).map((usuarioId: string) => ({ usuarioId, rol })) : [];
     if (s.includes('FROM "usuarios"')) return [{ id: v[0] }];
     if (s.includes('FROM "espacios_de_trabajo"')) return [{ id: v[0] }];
-    if (s.includes('FROM "tareas"')) return structuredClone(state.tareas.filter((t: any) => s.includes('WHERE "tareaPadreId"') ? t.tareaPadreId === v[0] : s.includes('WHERE "proyectoId"') ? t.proyectoId === v[0] : t.id === v[0]));
+    if (s.includes('FROM "tareas"')) return structuredClone(state.tareas.filter((t: any) => s.includes('OR "tareaPadreId"') ? t.id === v[0] || t.tareaPadreId === v[0] : s.includes('WHERE "tareaPadreId"') ? t.tareaPadreId === v[0] : s.includes('WHERE "proyectoId"') ? t.proyectoId === v[0] : t.id === v[0]));
     throw new Error(`Consulta no modelada: ${s}`);
   });
   const tx: any = {
     $queryRaw: query,
-    $executeRaw: jest.fn(async (_sql: unknown, ...v: any[]) => {
+    $executeRaw: jest.fn(async (sql: TemplateStringsArray, ...v: any[]) => {
       if (fallo) throw new Error('append falló');
+      const s = sql.join('?');
+      if (s === 'SELECT pg_advisory_xact_lock_shared(151613)') return 1;
+      if (s.includes('INSERT INTO ledger_adjuntos_espacio')) { if (!state.ledgers.includes(v[0])) state.ledgers.push(v[0]); return 1; }
+      if (s.includes('UPDATE reservas_adjuntos')) { const r = state.reservas.find((r: any) => r.id === v[1]); r.proyectoId = v[0]; r.estado = 'ELIMINACION_PENDIENTE'; r.generacion++; r.fence++; r.leaseHasta = null; return 1; }
+      if (s.includes('INSERT INTO ordenes_eliminar_adjuntos')) { const r = state.reservas.find((r: any) => r.id === v[1]); if (!state.ordenes.some((o: any) => o.reservaId === r.id)) state.ordenes.push({ reservaId: r.id, clave: r.clave, generacion: r.generacion }); return 1; }
+      if (s.includes("'ADJUNTO'")) { state.logs.push({ entidadId: v[1], accion: v[2], detalle: JSON.parse(v[3]), usuarioId: v[4] }); return 1; }
       state.logs.push({ id: v[0], entidad: v[1], entidadId: v[2], accion: v[3], detalle: JSON.parse(v[4]), usuarioId: v[5], espacioId: v[6], proyectoId: v[7], tareaId: v[8], origen: v[9], destino: v[10] });
       return 1;
     }),
     proyecto: {
+      findUnique: jest.fn(async ({ where }: any) => state.proyectos.find((p: any) => p.id === where.id) ?? null),
       create: jest.fn(async ({ data }: any) => { const p = { ...proyecto(`p${++contador}`), ...data, miembros: [] }; state.proyectos.push(p); return p; }),
       findUniqueOrThrow: jest.fn(async ({ where }: any) => { const p = state.proyectos.find((p: any) => p.id === where.id); if (!p) throw new Error('ausente'); return p; }),
       update: jest.fn(async ({ where, data }: any) => { const p = state.proyectos.find((p: any) => p.id === where.id); Object.assign(p, data); return p; }),
@@ -145,5 +156,20 @@ describe('historial integrado a escritores: modelo rollback offline NO SQL', () 
     await expect(q.tareas.eliminar('t', 'u')).rejects.toMatchObject({ status: 400 });
     q.soloMiembro(); await expect(q.proyectos.eliminar('p', 'u')).rejects.toMatchObject({ status: 403 });
     expect(q.state().logs).toHaveLength(0);
+  });
+  it.each(['tarea', 'proyecto'])('2B captura claves padre/hija e IO invisible en la TX real del writer %s', async tipo => {
+    const p = preparar();
+    p.state().reservas = ['t', 'h'].map((tareaId, i) => ({ id: `r${i}`, espacioId: 'e', proyectoId: 'p', tareaId, clave: `privada/${i}`, estado: 'CUARENTENA', generacion: 0n, fence: 0n, liberadoEn: null }));
+    if (tipo === 'tarea') await p.tareas.eliminar('t', 'u'); else await p.proyectos.eliminar('p', 'u');
+    expect(p.state().tareas).toEqual([]);
+    expect(p.state().ordenes.map((o: any) => o.clave)).toEqual(['privada/0', 'privada/1']);
+    expect(p.state().reservas.every((r: any) => r.estado === 'ELIMINACION_PENDIENTE')).toBe(true);
+    expect(p.state().dedicados).toEqual([]);
+  });
+  it('2B falla cascada restaura reserva/outbox/auditoría en el escritor existente', async () => {
+    const p = preparar(); p.state().reservas = [{ id: 'r', espacioId: 'e', proyectoId: 'p', tareaId: 'h', clave: 'privada', estado: 'CUARENTENA', generacion: 0n, fence: 0n, liberadoEn: null }];
+    const antes = p.snapshot(); p.tx.proyecto.delete.mockRejectedValue(new Error('cascade failed'));
+    await expect(p.proyectos.eliminar('p', 'u')).rejects.toThrow('cascade failed');
+    expect(p.state()).toEqual(antes);
   });
 });

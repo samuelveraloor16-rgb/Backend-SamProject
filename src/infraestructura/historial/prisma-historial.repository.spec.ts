@@ -11,22 +11,34 @@ function preparar() {
   const tarea = jest.fn().mockResolvedValue({ proyecto: { espacioId: 'e' } });
   let filas: unknown[] = [];
   let sqlPagina: Prisma.Sql | undefined;
+  const trace: string[] = [];
+  const execute = jest.fn(async (sql: TemplateStringsArray) => { trace.push(sql.join('?')); return 1; });
   const query = jest.fn(async (sql: Prisma.Sql | TemplateStringsArray) => {
     const text = Array.isArray(sql) ? sql.join('?') : (sql as Prisma.Sql).strings.join('?');
-    if (text.includes('pg_advisory')) return [];
+    trace.push(text);
+    if (text.includes('pg_advisory')) throw new Error('UnsupportedNativeDataType: void');
     if (text.includes('clock_timestamp')) return [{ ahora }];
     if (text.includes('FROM "membresias"')) return [{ usuarioId: 'u' }];
     sqlPagina = sql as Prisma.Sql;
     return filas;
   });
-  const tx = { proyecto: { findFirst }, tarea: { findFirst: tarea }, $queryRaw: query };
+  const tx = { proyecto: { findFirst }, tarea: { findFirst: tarea }, $queryRaw: query, $executeRaw: execute };
   const transaction = jest.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(tx));
   const config = { get: jest.fn().mockReturnValue('testkey') };
   const repo = new PrismaHistorialRepository({ $transaction: transaction } as unknown as PrismaService, config as unknown as ConfigService);
-  return { repo, query, config, findFirst, tarea, ahora, setFilas: (f: unknown[]) => { filas = f; }, sql: () => sqlPagina! };
+  return { repo, query, execute, trace, transaction, config, findFirst, tarea, ahora, setFilas: (f: unknown[]) => { filas = f; }, sql: () => sqlPagina! };
 }
 const fila = (id: string) => ({ id, entidad: 'TAREA', entidadId: 't', accion: 'ESTADO_CAMBIADO', detalle: { estadoAnterior: 'PENDIENTE', estadoNuevo: 'HECHA' }, usuarioId: null, actorTipo: 'USUARIO', creadoEn: new Date('2026-11-26T12:00:00.000Z') });
 describe('lector historial integrado offline: autorización/paginación y forma SQL', () => {
+  it('ejecuta fence exclusivo151613 en la TX antes de membresía, reloj y página', async () => {
+    const p = preparar(); await p.repo.listar('PROYECTO', 'p', 'u', {});
+    expect(p.transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+    expect(p.execute).toHaveBeenCalledTimes(1);
+    expect(p.trace[0]).toBe('SELECT pg_advisory_xact_lock(151613)');
+    expect(p.trace[1]).toContain('FROM "membresias"');
+    expect(p.trace[2]).toBe('SELECT clock_timestamp() AS ahora');
+    expect(p.trace[3]).toContain('FROM "registro_de_cambios"');
+  });
   it('recurso borrado/ajeno indistinguible404 antes validación/clave/query', async () => {
     const p = preparar(); p.findFirst.mockResolvedValue(null); p.config.get.mockReturnValue(undefined);
     await expect(p.repo.listar('PROYECTO', 'borrado', 'u', { cursor: '%' })).rejects.toMatchObject({ status: 404, message: 'Recurso no encontrado' });
