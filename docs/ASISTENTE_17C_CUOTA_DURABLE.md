@@ -69,3 +69,40 @@ Casos:20/21,80 reservas con dos instancias/doble compartido, otro usuario/reinic
 2. Autorizar ejecución operativa de purga y monitorización privada sin contenido; no retención automática habilitada.
 3. Frontera HTTP privada, DTO/mapper/guardas y composición cuota/proveedor NO configurado503 requieren etapa/autorización posterior; no registrar AppModule.
 4. Proveedor real, minimización/terceros/región, historial RF27, espacio/RF32, estimación real/P6 y coherencia integral móvil/IA/AdminWeb pendientes. Métricas/servicios existentes intactos.
+
+## Única validación PostgreSQL real autorizada — 2026-11-30 — STOP por permisos
+
+**Resultado: NOTRUN.** Primer bloqueo preparatorio: herramienta `patch`, `permission.rejected`, mensaje exacto `Permission denied: edit`, al solicitar creación de un arnés nuevo propio bajo `C:/Users/samue/AppData/Local/Temp/samproject-pg-5fa17585-6118-49fc-bd26-1286a646ba91/` (`validate.cjs`, `run.ps1`). La herramienta devolvió `content: []`; no se acreditó creación del arnés. No se corrigió, reintentó ni se utilizó otra vía. No se ampliaron permisos/configuración ni se solicitó bypass. Este registro no convierte el bloqueo en fallo del producto o PostgreSQL.
+
+### Lecturas y comprobaciones realmente ejecutadas antes del bloqueo
+
+- AGENTS.md, DERCAS DOCX completo (lectura ZIP/XML en memoria), adicendum v1.2, CONTRATO_API §19, este informe y procedimiento READINESS de `docs/MODULO15_ADJUNTOS_VALIDACION_PG.md:52–111`, sin modificar esas fuentes.
+- Engram: contexto, memorias obligatorias #13/#15 y memoria17C #243 completas.
+- Comando saneado: `Get-Date -Format o` y consulta de identidad/token mediante `WindowsIdentity`/`WindowsPrincipal`; inicio registrado `2026-11-30T13:45:37.1221325-05:00`, `TokenElevated=False`.
+- Puerto55432 libre por dos vías: `Get-NetTCPConnection -State Listen` filtrado por LocalPort55432 y `netstat -ano -p tcp` filtrado por `:55432`/LISTENING. Ambos sin listeners en ese instante; no demuestra estado posterior.
+- Presencia únicamente comprobada de `C:/PostgreSQL/bin/{initdb,postgres,pg_ctl}.exe`; no ejecutados. Nunca se leyó/tocó `C:/PostgreSQL/data`.
+- Inventario por lectura: **15 directorios de migración vigentes**, incluida `20261130180000_asistente_cuota_diaria_17c`; **0/15 aplicadas**.
+- Se leyó el adaptador original, puerto, wrapper y migración17C; no importados/ejecutados. Sin AppModule, PrismaService automático, generación, dependencias, Git, unitarias ni conexiones/red pública.
+
+### Matriz de evidencia
+
+| Caso | Resultado real |
+|---|---|
+| Token no elevado, binarios presentes, puerto libre por ambas vías | PASS de preflight parcial por comandos anteriores |
+| Permiso para crear arnés temporal nuevo | FAIL preparatorio: `permission.rejected` |
+| Canonical/reparse0/marcador owner exacto del arnés | NOTRUN |
+| `node --check` todos JS, AST PowerShell, imports/selfcheck sin conexión | NOTRUN |
+| initdb SCRAM, proceso/handle/streams, arranque/readiness autenticado/identidad | NOTRUN |
+| Migraciones vigentes y comprobación17C aplicada | NOTRUN (0/15) |
+| Concurrencia >20 con clientes independientes,20 éxitos/resto CuotaAgotada/contador20 | NOTRUN |
+| Usuarios20 cada uno; ámbito global entre proyectos/espacios | NOTRUN |
+| Retry-After BD/ceil UTC | NOTRUN |
+| Fallo posterior consume, sin reembolso/replay; reinicio cliente no resetea | NOTRUN |
+| Purga original: retiene hoy/ayer y elimina anteayer, varios usuarios | NOTRUN |
+| SQL nativo/constraints1..20/FK | NOTRUN |
+| Frontera de medianoche natural y reloj controlado/fixtures/TZ | NOTRUN; fixtures o reloj controlado no acreditarían cruce natural del reloj productivo |
+| Commit incierto500/503 | NOTRUN; no se desestabilizó PostgreSQL para probarlo |
+
+**SQL realmente ejecutado: ninguno.** Referencias SQL originales leídas: `src/infraestructura/repositorios/prisma-cuota-asistente-17c.ts` (`lockCuota17C`, `reservaCuotaSql17C`, `purgaCuotaSql17C`, settings locales) y `prisma/migrations/20261130180000_asistente_cuota_diaria_17c/migration.sql`. Sin SQLSTATE/PrismaMeta nativos: no hubo conexión. Los comandos de validación proyectados en el patch denegado no son ejecuciones ni resultados.
+
+**Limpieza y tiempos:** 0 initdb,0 servidores iniciados,0 conexiones,0 bases creadas,0 credenciales generadas por ejecución. No hubo proceso PG propio que detener. `TEMP_EXISTS=False`, ausencia final de procesos/listeners y `postmaster.pid=False` **NO VERIFICADOS**: no se ejecutaron comprobaciones posteriores al STOP, ni se afirma limpieza acreditada por inferencia. No se borró ningún recurso. Fin del procedimiento inmediatamente tras la denegación; no se midió duración total ni se acredita objetivo≤5min. La comprobación inicial del puerto no es una comprobación final. La única escritura adicional solicitada es este registro, expresamente permitida; ESTADO/DECISIONES corresponden al orquestador. Toda integración PG17C sigue pendiente y requiere nueva autorización, no sustitución por el orquestador ni reintento de esta corrida.
