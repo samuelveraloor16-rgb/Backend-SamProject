@@ -1,0 +1,26 @@
+import type { AccesoResumenProyecto, IdentidadAsistente } from '../../dominio/puertos/resumen-proyecto-asistente.port';
+import type { PuertoProveedorIA } from '../../dominio/puertos/proveedor-ia-17a.port';
+import { CapturaHerramientas17A } from '../../aplicacion/asistente/captura-herramientas-17a';
+import { Guarda17A } from '../../aplicacion/asistente/guarda-17a';
+import { RegistroHerramientasAsistente } from '../../aplicacion/asistente/registro-herramientas-17a';
+import { OrquestadorAsistente17A } from '../../aplicacion/asistente/orquestador-17a';
+import { PrismaService } from '../prisma/prisma.service';
+import { fuentesRetenidas17A } from './fuentes-retenidas-17a';
+import { prismaControlado17A } from './prisma-controlado-17a';
+
+/** Composición privada explícita, sin registro en AppModule. Identidad/acceso siguen siendo puertos servidor. */
+export function componerAsistente17A(prisma: PrismaService, identidad: IdentidadAsistente, acceso: AccesoResumenProyecto,
+  contexto: { proyectoId: string; espacioId: string; usuarioId: string }, proveedor: PuertoProveedorIA, config: unknown) {
+  // Copiar primitivas de contexto servidor, no retener un objeto mutable del llamador.
+  const { proyectoId: p, espacioId: e, usuarioId: u } = contexto;
+  return new OrquestadorAsistente17A(proveedor, control => {
+    const db = prismaControlado17A(prisma, control);
+    const i: IdentidadAsistente = { verificarActual: async () => { control.comprobar();
+      const r = await identidad.verificarActual(); control.comprobar(); return r; } };
+    const a: AccesoResumenProyecto = { leerActual: async (p, u) => { control.comprobar();
+      const r = await acceso.leerActual(p, u); control.comprobar(); return r; } };
+    const guarda = new Guarda17A(i, a, p, e, u);
+    return { registro: new RegistroHerramientasAsistente(new CapturaHerramientas17A(fuentesRetenidas17A(db, p, u, e), i, a, guarda), p),
+      verificarActual: () => guarda.verificarActual() };
+  }, config);
+}
