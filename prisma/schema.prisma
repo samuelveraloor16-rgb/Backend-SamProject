@@ -104,10 +104,24 @@ model Usuario {
   idempotencias     IdempotenciaComentario[]
   dispositivos      Dispositivo[]
   pushOutbox        PushOutbox[]
+  cuotasAsistente   CuotaAsistenteDiaria[]
 
   preferenciasNotificaciones PreferenciaNotificacion[]
 
   @@map("usuarios")
+}
+
+/// 17C: contador global, sin contenido ni contexto de proyecto/espacio.
+/// CHECK consumidas 1..20 en migración SQL; purga explícita bajo lock BD.
+model CuotaAsistenteDiaria {
+  usuarioId String
+  diaUTC DateTime @db.Date
+  consumidas Int
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([usuarioId, diaUTC])
+  @@index([diaUTC], map: "cuota_asistente_retencion")
+  @@map("cuotas_asistente_diarias")
 }
 
 model EspacioDeTrabajo {
