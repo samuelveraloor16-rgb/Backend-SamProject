@@ -15,14 +15,26 @@ export class MetricasService {
   async obtenerResumenIdentificado(proyectoId: string, usuarioId: string) {
     const instantanea = await this.metricas.leerInstantaneaVisible(proyectoId, usuarioId);
     if (instantanea === null) throw new NotFoundException('Proyecto no encontrado');
+    return { proyecto: instantanea.proyecto, metricas: this.calcular(proyectoId, instantanea) };
+  }
+
+  /** RF25: amplía únicamente metadatos, sin otra lectura ni otra fórmula de métricas. */
+  async obtenerResumenAsistente(proyectoId: string, usuarioId: string) {
+    const instantanea = await this.metricas.leerInstantaneaVisible(proyectoId, usuarioId, 'RESUMEN_ASISTENTE');
+    if (instantanea === null) throw new NotFoundException('Proyecto no encontrado');
+    if (!instantanea.resumenProyecto) throw new Error('Proyección de resumen no disponible');
+    return { ...instantanea.resumenProyecto, metricas: this.calcular(proyectoId, instantanea) };
+  }
+
+  private calcular(proyectoId: string, instantanea: NonNullable<Awaited<ReturnType<MetricasRepository['leerInstantaneaVisible']>>>) {
     const { contables, calculadoEn } = instantanea;
     const resumen = calcularProgreso(contables, calculadoEn);
-    return { proyecto: instantanea.proyecto, metricas: {
+    return {
       proyectoId,
       calculadoEn,
       ...resumen,
       trabajoPendiente: resumen.pendientes + resumen.enCurso,
       ritmo: calcularRitmoSemanal(calculadoEn, instantanea.historial),
-    } };
+    };
   }
 }

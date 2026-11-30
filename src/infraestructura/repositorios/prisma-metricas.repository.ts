@@ -3,44 +3,60 @@ import type { MetricasRepository } from '../../dominio/puertos/metricas.reposito
 import { PrismaService } from '../prisma/prisma.service';
 import { leerTareasContables } from './tareas-contables';
 import { inicioVentanaSemanal } from '../../dominio/metricas/ritmo-semanal';
+import { errorLecturaAsistente } from './error-lectura-asistente';
 
 @Injectable()
 export class PrismaMetricasRepository implements MetricasRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  leerInstantaneaVisible(proyectoId: string, usuarioId: string) {
-    return this.prisma.$transaction(async tx => {
-      const [reloj] = await tx.$queryRaw<{ corte: Date }[]>`SELECT statement_timestamp() AS corte`;
-      if (!reloj) throw new Error('Reloj BD no disponible');
-      const calculadoEn = reloj.corte;
-      const proyecto = await tx.proyecto.findFirst({
-        where: {
-          id: proyectoId,
-          eliminadoEn: null,
-          espacio: { membresias: { some: { usuarioId } } },
-        },
-        select: { id: true, nombre: true },
-      });
-      if (!proyecto) return null;
-      const contables = await leerTareasContables(tx, proyecto.id);
-      const frontera = await tx.fronteraHistorialFinalizaciones.findUnique({ where: { id: 1 }, select: { desde: true } });
-      const inicio = inicioVentanaSemanal(calculadoEn);
-      // Agregación acotada a cinco grupos, sin joins a tareas actuales (borrado/movimiento).
-      const grupos = await tx.$queryRaw<{ inicio: Date; finalizaciones: number }[]>`
-        SELECT (date_trunc('week', "ocurridoEn" AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') AS inicio,
-               count(*)::integer AS finalizaciones
-        FROM "eventos_finalizacion_tarea"
-        WHERE "proyectoId" = ${proyecto.id}
-          AND "tipo" = 'FINALIZADA' AND "contable" = true
-          AND "ocurridoEn" >= ${inicio} AND "ocurridoEn" < ${calculadoEn}
-        GROUP BY 1 ORDER BY 1 LIMIT 5`;
-      return { proyecto, calculadoEn, contables, historial: {
-        desde: frontera?.desde ?? null,
-        // No hay evidencia persistida de activación continua de TODOS los escritores.
-        coberturaAcreditada: false,
-        evidencia: null,
-        grupos,
-      } };
-    }, { isolationLevel: 'RepeatableRead' });
+  async leerInstantaneaVisible(proyectoId: string, usuarioId: string, proyeccion?: 'RESUMEN_ASISTENTE') {
+    try {
+      return await this.prisma.$transaction(async tx => {
+        const [reloj] = await tx.$queryRaw<{ corte: Date }[]>`SELECT statement_timestamp() AS corte`;
+        if (!reloj) throw new Error('Reloj BD no disponible');
+        const calculadoEn = reloj.corte;
+        const proyecto = await tx.proyecto.findFirst({
+          where: {
+            id: proyectoId,
+            eliminadoEn: null,
+            espacio: { membresias: { some: { usuarioId } } },
+          },
+          select: { id: true, nombre: true, ...(proyeccion ? { espacioId: true, fechaInicio: true, fechaFin: true } : {}) },
+        });
+        if (!proyecto) return null;
+        const resumenProyecto = proyeccion ? {
+          espacioId: proyecto.espacioId,
+          fechas: { fechaInicio: proyecto.fechaInicio, fechaFin: proyecto.fechaFin },
+          miembros: (await tx.proyectoMiembro.findMany({
+            where: { proyectoId: proyecto.id, usuario: { membresias: { some: { espacioId: proyecto.espacioId } } } },
+            select: { usuario: { select: { id: true, nombre: true } } },
+            orderBy: { usuarioId: 'asc' },
+          })).map(({ usuario }) => ({ id: usuario.id, nombre: usuario.nombre })),
+        } : undefined;
+        const contables = await leerTareasContables(tx, proyecto.id);
+        const frontera = await tx.fronteraHistorialFinalizaciones.findUnique({ where: { id: 1 }, select: { desde: true } });
+        const inicio = inicioVentanaSemanal(calculadoEn);
+        // Agregación acotada a cinco grupos, sin joins a tareas actuales (borrado/movimiento).
+        const grupos = await tx.$queryRaw<{ inicio: Date; finalizaciones: number }[]>`
+          SELECT (date_trunc('week', "ocurridoEn" AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') AS inicio,
+                 count(*)::integer AS finalizaciones
+          FROM "eventos_finalizacion_tarea"
+          WHERE "proyectoId" = ${proyecto.id}
+            AND "tipo" = 'FINALIZADA' AND "contable" = true
+            AND "ocurridoEn" >= ${inicio} AND "ocurridoEn" < ${calculadoEn}
+          GROUP BY 1 ORDER BY 1 LIMIT 5`;
+        return { proyecto: { id: proyecto.id, nombre: proyecto.nombre }, calculadoEn, contables,
+          ...(resumenProyecto ? { resumenProyecto } : {}), historial: {
+            desde: frontera?.desde ?? null,
+            // No hay evidencia persistida de activación continua de TODOS los escritores.
+            coberturaAcreditada: false,
+            evidencia: null,
+            grupos,
+          } };
+      }, { isolationLevel: 'RepeatableRead' });
+    } catch (error) {
+      if (proyeccion) errorLecturaAsistente(error);
+      throw error;
+    }
   }
 }
