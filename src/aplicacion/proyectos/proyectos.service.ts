@@ -124,7 +124,10 @@ export class ProyectosService {
 
   // GET /proyectos/:id
   async obtener(id: string, usuarioId: string): Promise<ProyectoPublico> {
-    const p = await this.exigirProyectoVisible(id, usuarioId);
+    const p = await this.proyectos.buscarDetalleVisible(id, usuarioId);
+    if (!p) {
+      throw new NotFoundException('Proyecto no encontrado');
+    }
     return this.publicoDe(p);
   }
 

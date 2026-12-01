@@ -74,6 +74,14 @@ export class PrismaProyectoRepository implements ProyectoRepository {
     return p ? aProyectoConMiembros(p as ProyectoConFilas) : null;
   }
 
+  async buscarDetalleVisible(id: string, usuarioId: string): Promise<ProyectoConMiembros | null> {
+    const p = await this.prisma.proyecto.findFirst({
+      where: { id, eliminadoEn: null, espacio: { membresias: { some: { usuarioId } } } },
+      include: INCLUDE_MIEMBROS,
+    });
+    return p ? aProyectoConMiembros(p as ProyectoConFilas) : null;
+  }
+
   async filtrarIdsMiembrosDelEspacio(espacioId: string, usuarioIds: string[]): Promise<string[]> {
     if (usuarioIds.length === 0) return [];
     const filas = await this.prisma.membresia.findMany({

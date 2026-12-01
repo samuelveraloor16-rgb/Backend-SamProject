@@ -54,6 +54,7 @@ describe('ProyectosService', () => {
     proyectos = {
       listarPorEspacio: jest.fn(),
       buscarPorId: jest.fn(),
+      buscarDetalleVisible: jest.fn(),
       filtrarIdsMiembrosDelEspacio: jest.fn(),
       crear: jest.fn(),
       actualizar: jest.fn(),

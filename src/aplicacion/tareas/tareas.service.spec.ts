@@ -122,6 +122,7 @@ describe('TareasService', () => {
       listarPorEspacio: jest.fn(),
       actualizarAutorizado: jest.fn(),
       buscarPorId: jest.fn().mockResolvedValue(proyecto()),
+      buscarDetalleVisible: jest.fn(),
       filtrarIdsMiembrosDelEspacio: jest.fn().mockResolvedValue([]),
       crear: jest.fn(),
       actualizar: jest.fn(),

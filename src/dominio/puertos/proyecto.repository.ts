@@ -56,6 +56,8 @@ export interface ProyectoRepository {
   /** Sin Bandeja de entrada; filtra por q (nombre, case-insensitive) y archivados. */
   listarPorEspacio(espacioId: string, filtros: FiltrosProyectos): Promise<ProyectoConMiembros[]>;
   buscarPorId(id: string): Promise<ProyectoConMiembros | null>;
+  /** Exclusivo del detalle GET: no eliminado y miembro actual del espacio, sin exigir rol ni ProyectoMiembro. */
+  buscarDetalleVisible(id: string, usuarioId: string): Promise<ProyectoConMiembros | null>;
   /** IDs del conjunto dado que son miembros del espacio (para validar pertenencia). */
   filtrarIdsMiembrosDelEspacio(espacioId: string, usuarioIds: string[]): Promise<string[]>;
   crear(datos: DatosCrearProyecto, usuarioId: string): Promise<ProyectoConMiembros>;
