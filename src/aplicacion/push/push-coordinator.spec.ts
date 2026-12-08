@@ -9,6 +9,19 @@ function setup() {
   return { detector, dispatcher, clock, coordinator };
 }
 describe('PushCoordinator invocable, sin scheduler ni I/O real', () => {
+  it('SOLO_INAPP no despacha; cursores por modo no se mezclan y default sigue despachando', async () => {
+    const { coordinator, detector, dispatcher } = setup();
+    detector.ejecutar.mockResolvedValueOnce({ examinados: 100, encolados: 1, siguiente: 'inapp-cursor' });
+    await coordinator.ejecutar('SOLO_INAPP');
+    expect(dispatcher.despachar).not.toHaveBeenCalled();
+    await coordinator.ejecutar();
+    expect(dispatcher.despachar).toHaveBeenCalledTimes(1);
+    await coordinator.ejecutar('SOLO_INAPP');
+    expect(detector.ejecutar.mock.calls).toEqual([
+      [ahora, 100, undefined, 'SOLO_INAPP'], [ahora, 100, undefined], [ahora, 100, 'inapp-cursor', 'SOLO_INAPP'],
+    ]);
+    expect(dispatcher.despachar).toHaveBeenCalledTimes(1);
+  });
   it('pagina con instante fijo; siguiente barrido renueva instante y cursor', async () => {
     const { coordinator, detector, clock } = setup();
     detector.ejecutar.mockResolvedValueOnce({ examinados: 100, encolados: 1, siguiente: 'z' });

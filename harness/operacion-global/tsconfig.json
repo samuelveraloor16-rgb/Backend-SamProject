@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "../..",
+    "outDir": "../../.artifacts/operacion-global-harness",
+    "incremental": false,
+    "declaration": false,
+    "sourceMap": false
+  },
+  "include": ["ejecutar.ts"],
+  "exclude": ["../../node_modules", "../../dist", "../../test"]
+}

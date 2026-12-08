@@ -1,4 +1,6 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { decidirResolucionInvitacion, normalizarCorreoInvitacion } from '../../dominio/invitaciones/resolucion-invitacion';
 import { appendHistorial } from './prisma-historial-append';
 import type {
   EspacioRepository,
@@ -8,6 +10,9 @@ import type {
   InvitacionEntity,
   DatosCrearInvitacion,
   RolEspacio,
+  SelectorInvitacion,
+  ResolucionInvitacion,
+  ResultadoResolverInvitacion,
 } from '../../dominio/puertos/espacio.repository';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -30,20 +35,6 @@ function aMembresia(m: {
   creadoEn: Date;
 }): MembresiaEntity {
   return { ...m, rol: m.rol as RolEspacio };
-}
-
-function aInvitacion(i: {
-  id: string;
-  tokenHash: string;
-  email: string;
-  rol: string;
-  espacioId: string;
-  invitadoPorId: string | null;
-  expiraEn: Date;
-  aceptadaEn: Date | null;
-  creadoEn: Date;
-}): InvitacionEntity {
-  return { ...i, rol: i.rol as RolEspacio };
 }
 
 @Injectable()
@@ -129,31 +120,96 @@ export class PrismaEspacioRepository implements EspacioRepository {
   }
 
   async crearInvitacion(datos: DatosCrearInvitacion): Promise<InvitacionEntity> {
-    const i = await this.prisma.invitacion.create({ data: datos });
-    return aInvitacion(i);
+    // Lectura tipada del SQL nuevo sin regenerar el cliente compartido/LAN.
+    return this.prisma.$transaction(async (tx) => {
+      const creada = await tx.invitacion.create({ data: datos });
+      const [i] = await tx.$queryRaw<InvitacionEntity[]>`SELECT * FROM "invitaciones" WHERE "id" = ${creada.id}`;
+      if (!i) throw new Error('Invitación creada no encontrada');
+      return i;
+    });
   }
 
   async buscarInvitacionPorTokenHash(tokenHash: string): Promise<InvitacionEntity | null> {
-    const i = await this.prisma.invitacion.findUnique({ where: { tokenHash } });
-    return i ? aInvitacion(i) : null;
+    const [i] = await this.prisma.$queryRaw<InvitacionEntity[]>`SELECT * FROM "invitaciones" WHERE "tokenHash" = ${tokenHash}`;
+    return i ?? null;
   }
 
-  async aceptarInvitacion(datos: {
-    invitacionId: string;
+  async resolverInvitacion(datos: {
+    selector: SelectorInvitacion;
     usuarioId: string;
-    espacioId: string;
-    rol: RolEspacio;
-  }): Promise<MembresiaEntity> {
-    const [, membresia] = await this.prisma.$transaction([
-      this.prisma.invitacion.update({
-        where: { id: datos.invitacionId },
-        data: { aceptadaEn: new Date() },
-      }),
-      this.prisma.membresia.create({
-        data: { usuarioId: datos.usuarioId, espacioId: datos.espacioId, rol: datos.rol },
-      }),
-    ]);
-    return aMembresia(membresia);
+    resolucion: ResolucionInvitacion;
+  }): Promise<ResultadoResolverInvitacion> {
+    try {
+      return await this.prisma.$transaction(async (tx): Promise<ResultadoResolverInvitacion> => {
+        // Orden estable: usuario -> espacio -> invitación. READ COMMITTED relee tras esperar.
+        // El lock usuario impide cambiar email durante la comprobación/consumo.
+        const [usuario] = await tx.$queryRaw<{ id: string; email: string }[]>`
+          SELECT "id", "email" FROM "usuarios" WHERE "id" = ${datos.usuarioId} FOR UPDATE`;
+        if (!usuario) return { error: 'USUARIO_NO_ENCONTRADO' };
+        const filtro = datos.selector.id !== undefined
+          ? Prisma.sql`"id" = ${datos.selector.id}`
+          : Prisma.sql`"tokenHash" = ${datos.selector.tokenHash}`;
+        const [referencia] = await tx.$queryRaw<{ espacioId: string }[]>`
+          SELECT "espacioId" FROM "invitaciones" WHERE ${filtro}`;
+        if (!referencia) return { error: 'INVALIDA' };
+        // Serializa también invitaciones duplicadas del mismo espacio, sin fusionar roles.
+        const [espacio] = await tx.$queryRaw<{ id: string; nombre: string }[]>`
+          SELECT "id", "nombre" FROM "espacios_de_trabajo" WHERE "id" = ${referencia.espacioId} FOR UPDATE`;
+        if (!espacio) return { error: 'ESPACIO_NO_ENCONTRADO' };
+        const [i] = await tx.$queryRaw<InvitacionEntity[]>`SELECT * FROM "invitaciones" WHERE ${filtro} FOR UPDATE`;
+        if (!i || i.espacioId !== espacio.id) return { error: 'INVALIDA' };
+        // Tiempo real después de adquirir locks: no aceptar por hora anterior a la espera.
+        const [reloj] = await tx.$queryRaw<{ ahora: Date }[]>`SELECT clock_timestamp() AS ahora`;
+        if (!reloj) throw new Error('Reloj de resolución no disponible');
+        const decision = decidirResolucionInvitacion(i, usuario, datos.resolucion, reloj.ahora);
+        if (decision !== 'CONSUMIR' && decision !== 'REPETIR') return { error: decision };
+        const actual = await tx.membresia.findUnique({
+          where: { usuarioId_espacioId: { usuarioId: usuario.id, espacioId: espacio.id } },
+        });
+        if (datos.resolucion === 'ACEPTADA') {
+          if (decision === 'CONSUMIR' && actual) return { error: 'YA_MIEMBRO' };
+          if (decision === 'REPETIR' && !actual) return { error: 'CONFLICTO' };
+          if (decision === 'CONSUMIR') {
+            // Correo normalizado puede corresponder a usuarios legacy con distinta caja.
+            // Una invitación duplicada anterior a un consumo no acredita reingreso/ascenso.
+            const email = normalizarCorreoInvitacion(usuario.email);
+            const [duplicados] = await tx.$queryRaw<{ miembroDelCorreo: boolean; consumoAnterior: boolean }[]>`
+              SELECT EXISTS (
+                SELECT 1 FROM "membresias" m JOIN "usuarios" u ON u."id" = m."usuarioId"
+                WHERE m."espacioId" = ${espacio.id} AND lower(btrim(u."email")) = ${email}
+              ) AS "miembroDelCorreo", EXISTS (
+                SELECT 1 FROM "invitaciones" otra
+                WHERE otra."espacioId" = ${espacio.id} AND otra."id" <> ${i.id}
+                  AND lower(btrim(otra."email")) = ${email}
+                  AND (otra."aceptadaEn" IS NOT NULL OR otra."resultado" = 'ACEPTADA')
+                  AND COALESCE(otra."resueltaEn", otra."aceptadaEn") >= ${i.creadoEn}
+              ) AS "consumoAnterior"`;
+            if (!duplicados) throw new Error('Comprobación de duplicados no disponible');
+            if (duplicados.miembroDelCorreo) return { error: 'YA_MIEMBRO' };
+            if (duplicados.consumoAnterior) return { error: 'CONFLICTO' };
+          }
+        }
+        if (decision === 'REPETIR') {
+          return { resultado: datos.resolucion, espacio, membresia: actual ? aMembresia(actual) : null };
+        }
+        const consumidas = await tx.$executeRaw`
+          UPDATE "invitaciones"
+          SET "resultado" = CAST(${datos.resolucion} AS "ResultadoInvitacion"),
+              "resueltoPorUsuarioId" = ${usuario.id}, "resueltaEn" = ${reloj.ahora},
+              "aceptadaEn" = CASE WHEN ${datos.resolucion} = 'ACEPTADA' THEN ${reloj.ahora} ELSE NULL END
+          WHERE "id" = ${i.id} AND "resultado" = 'PENDIENTE' AND "aceptadaEn" IS NULL
+            AND "resueltoPorUsuarioId" IS NULL AND "resueltaEn" IS NULL AND "expiraEn" > ${reloj.ahora}`;
+        if (consumidas !== 1) return { error: 'CONFLICTO' };
+        const nueva = datos.resolucion === 'ACEPTADA'
+          ? await tx.membresia.create({ data: { usuarioId: usuario.id, espacioId: espacio.id, rol: i.rol } })
+          : null;
+        return { resultado: datos.resolucion, espacio, membresia: nueva ? aMembresia(nueva) : null };
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+    } catch (error) {
+      // Una creación concurrente externa al protocolo revierte también el consumo.
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return { error: 'YA_MIEMBRO' };
+      throw error;
+    }
   }
 
   async actualizarRolMembresia(

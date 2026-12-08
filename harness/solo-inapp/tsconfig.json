@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "../..",
+    "outDir": "../../.artifacts/solo-inapp-harness",
+    "incremental": false,
+    "declaration": false,
+    "sourceMap": false,
+    "emitDecoratorMetadata": false
+  },
+  "include": ["./harness.ts", "./double.ts"],
+  "exclude": ["./*.spec.ts"]
+}

@@ -14,6 +14,7 @@ import { componerAsistente17A } from '../../../infraestructura/repositorios/comp
 import { credencialVerificada17B2 } from './jwt-17b2.guard';
 import { validarConsulta17B2, validarTransporte17B2 } from './consulta-17b2.dto';
 import { controlar17B2, dtoInvalido17B2, error17B2, esControlada17B2, respuesta17B2 } from './errores-17b2';
+import type { EtapaGroq } from './telemetria-groq';
 
 export const FRONTERA_17B2 = Symbol('FRONTERA_17B2_PRIVADA');
 interface Contexto17B2 { proyectoId: string; espacioId: string; usuarioId: string }
@@ -22,6 +23,10 @@ export interface DependenciasFrontera17B2 {
   identidad(token: string): IdentidadAsistente;
   acceso: AccesoResumenProyecto;
   cuota: CuotaAsistente17CPort;
+  validarConsulta?: typeof validarConsulta17B2;
+  verificarDisponibilidad?:()=>void;
+  verificarConsentimiento?:(usuarioId:string)=>Promise<void>;
+  observarAdmision?:(etapa:EtapaGroq)=>void;
   crear(identidad: IdentidadAsistente, contexto: Contexto17B2, deadlineTotalMs: number): { ejecutar(pregunta: unknown): Promise<unknown> };
 }
 export class FronteraAsistente17B2 {
@@ -38,7 +43,8 @@ export class FronteraAsistente17B2 {
     };
     try {
       validarTransporte17B2(req);
-      const { pregunta } = validarConsulta17B2(body);
+      const validarConsulta = this.dependencias.validarConsulta ?? validarConsulta17B2;
+      const { pregunta } = validarConsulta(body);
       if (typeof proyectoId !== 'string' || !proyectoId.trim()) throw dtoInvalido17B2();
       const credencial = credencialVerificada17B2(req);
       if (!credencial) throw error17B2('NO_AUTENTICADO');
@@ -46,13 +52,20 @@ export class FronteraAsistente17B2 {
       let contexto: Contexto17B2 | undefined;
       const admision = new AdmisionAsistente17C({ verificarActual: async () => {
         // También en la precondición17C: DTO, credencial actual, visibilidad/membresía y luego flag.
-        validarTransporte17B2(req); validarConsulta17B2(body);
-        const actual = await identidad.verificarActual();
-        if (!actual || actual.usuarioId !== credencial.usuarioId) throw error17B2('NO_AUTENTICADO');
-        const acceso = await this.dependencias.acceso.leerActual(proyectoId, actual.usuarioId);
-        if (!acceso) throw error17B2('NO_ENCONTRADO');
+        validarTransporte17B2(req); validarConsulta(body);
+        let actual: Awaited<ReturnType<IdentidadAsistente['verificarActual']>>;
+        try { actual=await identidad.verificarActual(); } catch(e) { this.dependencias.observarAdmision?.('IDENTIDAD_ERROR'); throw e; }
+        if (!actual || actual.usuarioId !== credencial.usuarioId) { this.dependencias.observarAdmision?.('IDENTIDAD_RECHAZADA'); throw error17B2('NO_AUTENTICADO'); }
+        this.dependencias.observarAdmision?.('IDENTIDAD_OK');
+        let acceso:Awaited<ReturnType<AccesoResumenProyecto['leerActual']>>;
+        try { acceso=await this.dependencias.acceso.leerActual(proyectoId, actual.usuarioId); } catch(e) { this.dependencias.observarAdmision?.('ACCESO_ERROR'); throw e; }
+        if (!acceso) { this.dependencias.observarAdmision?.('ACCESO_RECHAZADO'); throw error17B2('NO_ENCONTRADO'); }
         if (typeof acceso.espacioId !== 'string' || !acceso.espacioId || typeof acceso.asistenteActivo !== 'boolean') throw error17B2('INTERNO');
-        if (!acceso.asistenteActivo) throw error17B2('NO_PERMITIDO');
+        if (!acceso.asistenteActivo) { this.dependencias.observarAdmision?.('FLAG_OFF'); throw error17B2('NO_PERMITIDO'); }
+        this.dependencias.observarAdmision?.('ACCESO_OK');
+        await this.dependencias.verificarConsentimiento?.(actual.usuarioId);
+        this.dependencias.verificarDisponibilidad?.();
+        this.dependencias.observarAdmision?.('PRECONDICIONES_OK');
         contexto = Object.freeze({ proyectoId, espacioId: acceso.espacioId, usuarioId: actual.usuarioId });
         restante(); // No reservar si la precondición terminó fuera del presupuesto lógico.
         return { usuarioId: actual.usuarioId };
@@ -61,6 +74,7 @@ export class FronteraAsistente17B2 {
         timer = setTimeout(() => { cerrada = true; reject(error17B2('NO_DISPONIBLE')); }, restante());
       });
       const trabajo = admision.ejecutar(async () => {
+        this.dependencias.observarAdmision?.('CUOTA_OK');
         if (!contexto) throw error17B2('INTERNO');
         // Commit tardío/incierto jamás autoriza trabajo después del cierre; no se reembolsa.
         const presupuesto17A = restante();
@@ -70,6 +84,7 @@ export class FronteraAsistente17B2 {
       // Observa rechazos tardíos; no cancela retroactivamente SQL/proveedor. No es SLA HTTP end-to-end.
       return await Promise.race([trabajo, timeout]);
     } catch (error) {
+      if (error instanceof CuotaAgotada17C || error instanceof CuotaIndisponible17C) this.dependencias.observarAdmision?.('CUOTA_ERROR');
       if (esControlada17B2(error)) throw error;
       if (error instanceof CuotaAgotada17C && Number.isSafeInteger(error.retryAfterSegundos) && error.retryAfterSegundos > 0) {
         res.setHeader('Retry-After', String(error.retryAfterSegundos));

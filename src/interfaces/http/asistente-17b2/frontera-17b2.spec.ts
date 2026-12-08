@@ -32,7 +32,7 @@ import { respuesta17B2 } from './errores-17b2';
 const secret = 'solo-fixture-17b2-no-produccion';
 const ruta = '/api/v1/proyectos/opaco-asistente/asistente/consultas';
 const errores = [
-  ['VALIDACION', 400, 'Argumentos no válidos', 'Bad Request'],
+  ['VALIDACION', 503, 'Servicio no disponible', 'Service Unavailable'],
   ['NO_AUTENTICADO', 401, 'Autenticación requerida', 'Unauthorized'],
   ['NO_ENCONTRADO', 404, 'Recurso no encontrado', 'Not Found'],
   ['NO_PERMITIDO', 403, 'Asistente desactivado', 'Forbidden'],
@@ -152,6 +152,10 @@ describe('17B2 privada: transporte Nest/Express en memoria con JWT/Throttler rea
     privado(await enviar(app, token, { pregunta }), 200);
     expect(ejecutar).toHaveBeenCalledWith(pregunta);
   });
+  test('2001 unidades UTF-16 se rechazan antes de reservar', async () => {
+    const w = await enviar(app, token, { pregunta: '😀'.repeat(1000) + 'x' });
+    privado(w, 400); expect(reservar).not.toHaveBeenCalled();
+  });
   test.each(['?history=SECRETO', '?pregunta=x', '?usuarioId=x', '?x', '?x[]=a'])('query rechazada %s', async query => {
     const w = await enviar(app, token, undefined, { url: ruta + query }); privado(w, 400);
     expect(w.body).toEqual({ statusCode: 400, message: ['Argumentos no válidos'], error: 'Bad Request' });
@@ -205,6 +209,13 @@ describe('17B2 privada: transporte Nest/Express en memoria con JWT/Throttler rea
     ejecutar.mockResolvedValue({ ok: false, error: { tipo, mensaje: 'SECRETO' } });
     const w = await enviar(app, token); privado(w, status); expect(w.body).toEqual({ statusCode: status, message, error });
     expect(reservar).toHaveBeenCalledTimes(1);
+  });
+  test('validación interna desconocida es 503 sin registrar contenido ni atribuirla al usuario', async () => {
+    const log = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
+    ejecutar.mockResolvedValue({ ok: false, error: { tipo: 'VALIDACION', mensaje: 'SECRETO' } });
+    const w = await enviar(app, token); privado(w, 503);
+    expect(w.body).toEqual({ statusCode: 503, message: 'Servicio no disponible', error: 'Service Unavailable' });
+    expect(log).not.toHaveBeenCalled(); expect(reservar).toHaveBeenCalledTimes(1);
   });
   test.each([null, {}, { ok: true, datos: { respuesta: '' } }, { ok: true, datos: { respuesta: 'parcial', contexto: 'SECRETO' } },
     { ok: true, datos: { respuesta: 'parcial' }, testigo: 'SECRETO' }, { ok: false, error: { tipo: 'OTRO', mensaje: 'SECRETO' } }])('resultado inválido %# nunca expone internals', async resultado => {

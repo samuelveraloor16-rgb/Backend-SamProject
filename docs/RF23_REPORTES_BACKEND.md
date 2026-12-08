@@ -1,5 +1,7 @@
 # RF23 — Reporte resumen backend (bloque 1)
 
+> **Versión pública saneada.** Identidades de instalación, cuentas y registros operativos privados se omiten o se representan mediante marcadores. Los originales completos se conservan solo localmente; esta edición no es una nueva comprobación funcional ni del entorno.
+
 ## Preimplementación y revisión de dependencias
 
 Base verificada: `d73d87b`, árbol backend inicialmente limpio. Alcance exclusivo backend y contrato delegado; sin Git write, BD real, AppModule ni envíos.
@@ -18,7 +20,7 @@ Instalación real: `npm install --save-exact --ignore-scripts --no-fund pdfmake@
 
 Lock: solo dos dependencias directas nuevas y **30 entradas nuevas**, ninguna versión preexistente cambiada/eliminada. Runtime: pdfmake 0.3.15; pdfkit 0.21.0; fontkit 3.0.0; @pdfmake/svg-to-pdfkit 0.2.0; xmldoc 2.0.3; sax 1.6.1; linebreak 2.0.0; @noble/hashes 2.4.0 (dos ubicaciones); @noble/ciphers 2.4.0; fflate 0.8.3; png-js 3.0.0; brotli 2.1.0; dfa 2.0.0; restructure 3.0.2; unicode-properties 2.0.2; unicode-trie 3.0.0. Todos MIT salvo sax BlueOak-1.0.0 (permisiva, avisos conservados por npm). Dev: pdfjs-dist 6.5.438 Apache-2.0 y @napi-rs/canvas 1.2.1 + 11 binarios opcionales por plataforma, MIT; no se dibuja canvas ni se llama desde producción. Las integridades SHA512 y orígenes registry.npmjs.org quedan en lock.
 
-Roboto-Regular.ttf empaquetada en dependencia runtime (157216 bytes), SHA256 `a6ec0ffaad7339c18c90c6a9728465e9003ae725a8769401af356a8afe523690`. No se copia ni descarga en ejecución; `require.resolve` de ruta constante del paquete y lectura local fija. Conservar `docs/licencias/Roboto-OFL-1.1.txt` en distribuciones. El motor se instancia por solicitud (API Printer interna del paquete fijado); no se usa el singleton global de pdfmake. Actualizar pdfmake exige revisar esta API, fuente, licencia y glifos otra vez.
+Roboto-Regular.ttf empaquetada en dependencia runtime (157216 bytes), SHA256 `<SHA256_RESPALDO_LOCAL>`. No se copia ni descarga en ejecución; `require.resolve` de ruta constante del paquete y lectura local fija. Conservar `docs/licencias/Roboto-OFL-1.1.txt` en distribuciones. El motor se instancia por solicitud (API Printer interna del paquete fijado); no se usa el singleton global de pdfmake. Actualizar pdfmake exige revisar esta API, fuente, licencia y glifos otra vez.
 
 ## Contrato y arquitectura
 

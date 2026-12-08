@@ -17,9 +17,13 @@ export interface BaseCuota17C {
 // Adquirir ANTES de capturar reloj: evita que una espera resucite un día purgado.
 export const lockCuota17C = Prisma.sql`LOCK TABLE "cuotas_asistente_diarias" IN SHARE ROW EXCLUSIVE MODE`;
 
-export function reservaCuotaSql17C(usuarioId: string): Prisma.Sql {
+export function reservaCuotaSql17C(usuarioId: string, limite = 20, instante?: Date): Prisma.Sql {
+  if (!Number.isSafeInteger(limite) || limite < 1 || limite > 20) throw new CuotaIndisponible17C();
+  const tope = limite === 20 ? Prisma.sql`20` : Prisma.sql`${limite}`;
+  if (instante !== undefined && (!(instante instanceof Date) || !Number.isFinite(instante.getTime()))) throw new CuotaIndisponible17C();
+  const reloj = instante === undefined ? Prisma.sql`clock_timestamp()` : Prisma.sql`${instante}::timestamptz`;
   return Prisma.sql`
-    WITH reloj AS MATERIALIZED (SELECT clock_timestamp() AS instante),
+    WITH reloj AS MATERIALIZED (SELECT ${reloj} AS instante),
     ventana AS MATERIALIZED (
       SELECT (instante AT TIME ZONE 'UTC')::date AS dia,
         GREATEST(1, CEIL(EXTRACT(EPOCH FROM (
@@ -31,7 +35,7 @@ export function reservaCuotaSql17C(usuarioId: string): Prisma.Sql {
       SELECT ${usuarioId}, dia, 1 FROM ventana
       ON CONFLICT ("usuarioId", "diaUTC") DO UPDATE
         SET "consumidas" = "cuotas_asistente_diarias"."consumidas" + 1
-        WHERE "cuotas_asistente_diarias"."consumidas" < 20
+        WHERE "cuotas_asistente_diarias"."consumidas" < ${tope}
       RETURNING "consumidas"
     )
     SELECT EXISTS(SELECT 1 FROM reserva) AS admitida, "retryAfterSegundos" FROM ventana

@@ -1,0 +1,38 @@
+# EJEMPLO NO ACTIVO. NO importar, copiar sobre Caddyfile usado ni ejecutar.
+# Sin storage aprobado/PKI/confianza/custodia no es configuración operativa.
+# Variable de sustitución obligatoria: ruta ABSOLUTA privada a aprobar, NO un secreto.
+{
+    admin off
+    persist_config off
+    auto_https disable_redirects
+    skip_install_trust
+    storage file_system {$SAMPROJECT_CADDY_STORAGE_PRIVADO_APROBADO}
+    servers {
+        protocols h1 h2
+    }
+}
+
+https://localhost:8443 {
+    bind 127.0.0.1
+    tls internal
+
+    # route conserva orden explícito: autoridad -> API404 -> UI. Sin fallback API.
+    route {
+        header Cache-Control no-store
+        @autoridadNoAprobada expression `{http.request.hostport} != "localhost:8443"`
+        respond @autoridadNoAprobada 404
+
+        # Incluye TODO /api/v1/operacion y cualquier otra API, TODOS los métodos.
+        @api path /api /api/*
+        respond @api 404
+
+        # Único upstream del ejemplo: UI futura verificada/autorizada, no backend.
+        reverse_proxy 127.0.0.1:5173 {
+            header_up Host localhost:8443
+            header_up -Forwarded
+            header_up X-Forwarded-Host localhost:8443
+            header_up X-Forwarded-Proto https
+            header_up X-Forwarded-For {remote_host}
+        }
+    }
+}

@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": { "rootDir": "../..", "outDir": "../../.artifacts/pg-local-runner", "incremental": false, "declaration": false, "sourceMap": false },
+  "include": ["./**/*.ts"],
+  "exclude": ["../../node_modules", "../../dist", "../../test"]
+}

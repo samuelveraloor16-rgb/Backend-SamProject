@@ -100,15 +100,24 @@ model Usuario {
   registros         RegistroDeCambios[]
   proyectosMiembro  ProyectoMiembro[]
   invitacionesCreadas Invitacion[]      @relation("InvitadoPor")
+  invitacionesResueltas Invitacion[]    @relation("InvitacionResueltaPor")
   menciones         Mencion[]
   idempotencias     IdempotenciaComentario[]
   dispositivos      Dispositivo[]
   pushOutbox        PushOutbox[]
   cuotasAsistente   CuotaAsistenteDiaria[]
+  consentimientoGroq ConsentimientoGroq?
 
   preferenciasNotificaciones PreferenciaNotificacion[]
 
   @@map("usuarios")
+}
+
+model ConsentimientoGroq {
+  usuarioId String @id
+  version String
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  @@map("consentimiento_groq")
 }
 
 /// 17C: contador global, sin contenido ni contexto de proyecto/espacio.
@@ -156,6 +165,12 @@ model Membresia {
   @@map("membresias")
 }
 
+enum ResultadoInvitacion {
+  PENDIENTE
+  ACEPTADA
+  RECHAZADA
+}
+
 /// RF-06: invitación por correo a un espacio. Se guarda HASH del token, nunca el token plano.
 model Invitacion {
   id           String     @id @default(cuid())
@@ -166,10 +181,15 @@ model Invitacion {
   invitadoPorId String?
   expiraEn     DateTime
   aceptadaEn   DateTime?
+  /// aceptadaEn legacy prevalece sobre PENDIENTE; nunca inferir el actor.
+  resultado    ResultadoInvitacion @default(PENDIENTE)
+  resueltoPorUsuarioId String?
+  resueltaEn   DateTime?
   creadoEn     DateTime   @default(now())
 
   espacio      EspacioDeTrabajo @relation(fields: [espacioId], references: [id], onDelete: Cascade)
   invitadoPor  Usuario?         @relation("InvitadoPor", fields: [invitadoPorId], references: [id], onDelete: SetNull)
+  resueltoPor  Usuario?         @relation("InvitacionResueltaPor", fields: [resueltoPorUsuarioId], references: [id], onDelete: SetNull)
 
   @@index([espacioId])
   @@index([email])
@@ -631,4 +651,207 @@ model IntencionPutAdjunto {
   versionObservada String?
   versionVerificadaEn DateTime? @db.Timestamptz(3)
   @@map("intenciones_put_adjuntos")
+}
+
+// G2.3: almacenamiento independiente; no activa autenticacion ni autoridad.
+// Expiracion, retencion, CAS, append-only y limpieza requieren runtime futuro.
+enum CapacidadOperacionGlobal {
+  RESUMEN_LEER              @map("plataforma:resumen:leer")
+  USUARIOS_LEER_MASCARADO   @map("plataforma:usuarios:leer-mascarado")
+  ESPACIOS_LEER_ESTRUCTURA  @map("plataforma:espacios:leer-estructura")
+  PROYECTOS_LEER_ESTRUCTURA @map("plataforma:proyectos:leer-estructura")
+  SALUD_LEER                @map("plataforma:salud:leer")
+}
+
+enum ClaseContextoTemporalGlobal {
+  PREAUTH
+  DESAFIO_MFA
+  ENROLAMIENTO_CLI
+}
+
+enum ClaseLimiteGlobal {
+  IDENTIFICADOR
+  ORIGEN_RED
+  LECTURAS_OPERADOR
+  BOOTSTRAP_CONTEXTO
+  BOOTSTRAP_ORIGEN
+}
+
+enum OperacionAuditoriaGlobal {
+  PREAUTH
+  SESION
+  INICIO
+  MFA
+  LOGOUT
+  PROVISION
+  REVOCACION
+  RECUPERACION_CLI
+  LECTURA
+}
+
+enum CategoriaAuditoriaGlobal {
+  AUTENTICACION
+  OPERADOR
+  USUARIO
+  ESPACIO
+  PROYECTO
+  PLATAFORMA
+  SISTEMA
+}
+
+enum ResultadoAuditoriaGlobal {
+  ACEPTADO
+  RECHAZADO
+  NO_VERIFICABLE
+}
+
+model OperadorGlobal {
+  referencia           String                  @id @default(cuid())
+  identificadorInterno String                  @unique
+  /// Solo bcrypt cost12; nunca contrasena clara ni credencial de Usuario.
+  passwordHash         String
+  credencialVersion    Int
+  creadoEn             DateTime                @db.Timestamptz(3)
+  revocadoEn           DateTime?               @db.Timestamptz(3)
+  concesiones          ConcesionGlobal[]
+  factores             FactorTotpGlobal[]
+  sesiones             SesionOperacionGlobal[]
+
+  @@map("operadores_globales")
+}
+
+/// Conserva versiones e historial revocado; no implica una concesion vigente.
+model ConcesionGlobal {
+  concesionReferencia String                     @id @default(cuid())
+  operadorReferencia  String
+  version             Int
+  capacidades         CapacidadOperacionGlobal[]
+  concedidaEn         DateTime                   @db.Timestamptz(3)
+  revisadaEn          DateTime                   @db.Timestamptz(3)
+  revocadaEn          DateTime?                  @db.Timestamptz(3)
+  operador            OperadorGlobal             @relation(fields: [operadorReferencia], references: [referencia], onDelete: Restrict, onUpdate: Restrict)
+  sesiones            SesionOperacionGlobal[]
+
+  @@unique([operadorReferencia, version])
+  @@index([revocadaEn])
+  @@map("concesiones_globales")
+}
+
+/// Sobre autenticado recuperable, sin clave en BD. Nulificar al invalidarlo.
+/// Pasos consumidos no fija maximo monotono ni politica de colisiones propuesta.
+model FactorTotpGlobal {
+  operadorReferencia     String
+  version                Int
+  secretoSobreCifrado    String?
+  secretoFormatoVersion  String?
+  secretoClaveReferencia String?
+  secretoClaveVersion    String?
+  creadoEn               DateTime       @db.Timestamptz(3)
+  confirmadoEn           DateTime?      @db.Timestamptz(3)
+  revocadoEn             DateTime?      @db.Timestamptz(3)
+  pasosConsumidos        Int[]
+  operador               OperadorGlobal @relation(fields: [operadorReferencia], references: [referencia], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([operadorReferencia, version])
+  @@map("factores_totp_globales")
+}
+
+/// Resumenes exclusivamente; nulificables tras invalidacion. Sin defaults de MFA.
+/// Correspondencia operador/concesion, versiones y audiencia se revalida en runtime.
+model SesionOperacionGlobal {
+  referenciaInterna           String          @id @default(cuid())
+  identificadorResumen        String?
+  identificadorEsquemaVersion String?
+  csrfResumen                 String?
+  csrfEsquemaVersion          String?
+  csrfSobreCifrado            String?
+  csrfFormatoVersion         String?
+  csrfClaveReferencia        String?
+  csrfClaveVersion           String?
+  audiencia                   String
+  operadorReferencia          String
+  concesionReferencia         String
+  version                     Int
+  mfaVerificada               Boolean
+  credencialVersion           Int
+  factorVersion               Int
+  concesionVersion            Int
+  creadaEn                    DateTime        @db.Timestamptz(3)
+  ultimaActividadValidaEn     DateTime        @db.Timestamptz(3)
+  expiraAbsolutaEn            DateTime        @db.Timestamptz(3)
+  revocadaEn                  DateTime?       @db.Timestamptz(3)
+  invalidadaEn                DateTime?       @db.Timestamptz(3)
+  operador                    OperadorGlobal  @relation(fields: [operadorReferencia], references: [referencia], onDelete: Restrict, onUpdate: Restrict)
+  concesion                   ConcesionGlobal @relation(fields: [concesionReferencia], references: [concesionReferencia], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([identificadorEsquemaVersion, identificadorResumen])
+  @@index([operadorReferencia])
+  @@index([concesionReferencia])
+  @@index([expiraAbsolutaEn])
+  @@index([revocadaEn])
+  @@map("sesiones_operacion_global")
+}
+
+/// Sin autoridad intermedia. Vinculo de desafio requerido por el puerto privado;
+/// nullable para PREAUTH/ENROLAMIENTO_CLI, validado por el adaptador al leer.
+model ContextoTemporalGlobal {
+  referenciaInterna           String                      @id @default(cuid())
+  clase                       ClaseContextoTemporalGlobal
+  identificadorResumen        String?
+  identificadorEsquemaVersion String?
+  csrfResumen                 String?
+  csrfEsquemaVersion          String?
+  creadoEn                    DateTime                    @db.Timestamptz(3)
+  expiraEn                    DateTime                    @db.Timestamptz(3)
+  consumidoEn                 DateTime?                   @db.Timestamptz(3)
+  intentos                    Int
+  contextoReferencia          String?
+  navegadorResumen            String?
+  navegadorEsquemaVersion     String?
+  operadorReferencia          String?
+  credencialVersion           Int?
+  factorVersion               Int?
+  concesionReferencia         String?
+  concesionVersion            Int?
+
+  @@unique([identificadorEsquemaVersion, identificadorResumen])
+  @@index([expiraEn])
+  @@index([operadorReferencia])
+  @@index([contextoReferencia])
+  @@map("contextos_temporales_globales")
+}
+
+/// Registro del puerto G2.2, sin fijar ventana movil, umbrales nuevos ni TTL.
+model LimiteGlobal {
+  sujetoResumen        String
+  sujetoEsquemaVersion String
+  clase                ClaseLimiteGlobal
+  ocurrenciasEn        DateTime[]        @db.Timestamptz(3)
+  version              Int
+
+  @@id([sujetoEsquemaVersion, sujetoResumen, clase])
+  @@map("limites_globales")
+}
+
+/// Diario separado de RF34, referencias durables sin FK destructiva ni payload.
+/// Exclusividad del actor, allowlist de codigo y acto CLI completo: runtime pendiente.
+/// Indice temporal no implementa retencion90d, purga ni permisos append-only.
+model EventoAuditoriaOperacionGlobal {
+  id                            String                    @id @default(cuid())
+  operadorReferencia            String?
+  preauthReferenciaNoReversible String?
+  operacion                     OperacionAuditoriaGlobal
+  capacidad                     CapacidadOperacionGlobal?
+  ocurridoEn                    DateTime                  @db.Timestamptz(3)
+  ambitoCategoria               CategoriaAuditoriaGlobal
+  ambitoReferenciaOpaca         String?
+  resultado                     ResultadoAuditoriaGlobal
+  codigo                        Int
+  requestId                     String
+  actoCliReferencia             String?
+  actoCliAutorizacionReferencia String?
+  actoCliEjecutorReferencia     String?
+
+  @@index([ocurridoEn])
+  @@map("eventos_auditoria_operacion_global")
 }

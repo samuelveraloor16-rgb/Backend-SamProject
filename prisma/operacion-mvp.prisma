@@ -1,0 +1,215 @@
+// Esquema AISLADO del acceso administrativo global MVP (bloque 1).
+// No comparte cliente Prisma con el sandbox móvil y no declara FK a tablas de negocio.
+// DDL de referencia: prisma/migrations/20261206120000_operacion_global_mvp/migration.sql
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "./generated/operacion-mvp"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// Proyecciones de lectura de tablas existentes. NO aplicar DDL con este esquema.
+model Usuario {
+  id String @id
+  nombre String
+  email String
+  creadoEn DateTime
+  membresias Membresia[]
+  @@map("usuarios")
+}
+model EspacioDeTrabajo {
+  id String @id
+  nombre String
+  creadoEn DateTime
+  esPersonal Boolean
+  membresias Membresia[]
+  proyectos Proyecto[]
+  @@map("espacios_de_trabajo")
+}
+model Membresia {
+  id String @id
+  usuarioId String
+  espacioId String
+  usuario Usuario @relation(fields: [usuarioId], references: [id])
+  espacio EspacioDeTrabajo @relation(fields: [espacioId], references: [id])
+  @@map("membresias")
+}
+model Proyecto {
+  id String @id
+  nombre String
+  creadoEn DateTime
+  espacioId String
+  archivado Boolean
+  esBandejaDeEntrada Boolean
+  eliminadoEn DateTime?
+  espacio EspacioDeTrabajo @relation(fields: [espacioId], references: [id])
+  tareas Tarea[]
+  @@map("proyectos")
+}
+
+enum EstadoTarea {
+  PENDIENTE
+  EN_CURSO
+  HECHA
+}
+
+// Proyección mínima de RF22: jamás título, descripción, responsable o adjuntos.
+model Tarea {
+  id String @id
+  proyectoId String
+  tareaPadreId String?
+  estado EstadoTarea
+  fechaLimite DateTime?
+  proyecto Proyecto @relation(fields: [proyectoId], references: [id])
+  tareaPadre Tarea? @relation("Subtareas", fields: [tareaPadreId], references: [id])
+  subtareas Tarea[] @relation("Subtareas")
+  @@map("tareas")
+}
+
+/// Principal independiente de Usuario/membresías; sin herencia de roles locales.
+model OperadorGlobalMvp {
+  id                  String   @id
+  identificador       String   @unique
+  passwordHash        String   @map("password_hash")
+  activo              Boolean  @default(true)
+  credencialVersion   Int      @default(1) @map("credencial_version")
+  autorizacionVersion Int      @default(1) @map("autorizacion_version")
+  creadoEn            DateTime @default(now()) @map("creado_en") @db.Timestamptz(3)
+  actualizadoEn       DateTime @default(now()) @updatedAt @map("actualizado_en") @db.Timestamptz(3)
+  revocadoEn          DateTime? @map("revocado_en") @db.Timestamptz(3)
+
+  capacidades CapacidadOperadorMvp[]
+  factores    FactorTotpMvp[]
+  sesiones    SesionOperacionMvp[]
+  contextos   ContextoDesafioMvp[]
+
+  @@map("operadores_global_mvp")
+}
+
+/// Allowlist persistida deny-by-default. Se conservan filas revocadas como metadatos.
+model CapacidadOperadorMvp {
+  id                     String    @id
+  operadorId             String    @map("operador_id")
+  capacidad              String
+  concedidaEn            DateTime  @default(now()) @map("concedida_en") @db.Timestamptz(3)
+  revocadaEn             DateTime? @map("revocada_en") @db.Timestamptz(3)
+  autorizacionReferencia String    @map("autorizacion_referencia")
+
+  operador OperadorGlobalMvp @relation(fields: [operadorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([operadorId, capacidad])
+  @@index([operadorId])
+  @@map("capacidades_operador_mvp")
+}
+
+/// Una sola versión ACTIVA por operador (índice parcial en el DDL).
+/// ultimoPasoAceptado es la única marca monotónica por versión.
+model FactorTotpMvp {
+  id                 String    @id
+  operadorId         String    @map("operador_id")
+  version            Int
+  sobreCifrado       String    @map("sobre_cifrado")
+  claveId            String    @map("clave_id")
+  formatoVersion     String    @map("formato_version")
+  estado             String
+  ultimoPasoAceptado Int?      @map("ultimo_paso_aceptado")
+  creadoEn           DateTime  @default(now()) @map("creado_en") @db.Timestamptz(3)
+  confirmadoEn       DateTime? @map("confirmado_en") @db.Timestamptz(3)
+  revocadoEn         DateTime? @map("revocado_en") @db.Timestamptz(3)
+
+  operador OperadorGlobalMvp @relation(fields: [operadorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  sesiones SesionOperacionMvp[]
+
+  @@unique([operadorId, version])
+  @@index([operadorId])
+  @@map("factores_totp_mvp")
+}
+
+/// Sesión opaca: solo se persiste SHA-256 del identificador de 256 bits.
+model SesionOperacionMvp {
+  id                    String    @id
+  tokenHash             String    @unique @map("token_hash")
+  referenciaTecnica     String    @unique @map("referencia_tecnica")
+  operadorId            String    @map("operador_id")
+  factorId              String    @map("factor_id")
+  factorVersion         Int       @map("factor_version")
+  credencialVersion     Int       @map("credencial_version")
+  autorizacionVersion   Int       @map("autorizacion_version")
+  csrfHash              String    @map("csrf_hash")
+  csrfSobreCifrado      String    @map("csrf_sobre_cifrado")
+  csrfClaveId           String    @map("csrf_clave_id")
+  csrfVersionVinculo    Int       @map("csrf_version_vinculo")
+  creadaEn              DateTime  @default(now()) @map("creada_en") @db.Timestamptz(3)
+  ultimaActividadEn     DateTime  @map("ultima_actividad_en") @db.Timestamptz(3)
+  expiraAbsolutaEn      DateTime  @map("expira_absoluta_en") @db.Timestamptz(3)
+  revocadaEn            DateTime? @map("revocada_en") @db.Timestamptz(3)
+  revocacionMotivo      String?   @map("revocacion_motivo")
+
+  operador OperadorGlobalMvp @relation(fields: [operadorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  factor   FactorTotpMvp     @relation(fields: [factorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([operadorId])
+  @@map("sesiones_operacion_mvp")
+}
+
+/// Contexto PREAUTH / DESAFIO / ENROLAMIENTO_CLI; sin autoridad intermedia.
+model ContextoDesafioMvp {
+  id                  String    @id
+  tokenHash           String    @unique @map("token_hash")
+  clase               String
+  padreHash           String?   @map("padre_hash")
+  navegadorHash       String?   @map("navegador_hash")
+  operadorId          String?   @map("operador_id")
+  credencialVersion   Int?      @map("credencial_version")
+  factorId            String?   @map("factor_id")
+  factorVersion       Int?      @map("factor_version")
+  autorizacionVersion Int?      @map("autorizacion_version")
+  csrfHash            String    @map("csrf_hash")
+  csrfSobreCifrado    String    @map("csrf_sobre_cifrado")
+  csrfClaveId         String    @map("csrf_clave_id")
+  csrfVersionVinculo  Int       @map("csrf_version_vinculo")
+  intentos            Int       @default(0)
+  creadoEn            DateTime  @default(now()) @map("creado_en") @db.Timestamptz(3)
+  expiraEn            DateTime  @map("expira_en") @db.Timestamptz(3)
+  consumidoEn         DateTime? @map("consumido_en") @db.Timestamptz(3)
+
+  operador OperadorGlobalMvp? @relation(fields: [operadorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([padreHash])
+  @@index([operadorId])
+  @@map("contextos_desafio_mvp")
+}
+
+/// Diario append-only por aplicación; sin payloads, PII, IP cruda ni secretos.
+model AuditoriaOperacionMvp {
+  id              String   @id
+  evento          String
+  operacion       String
+  capacidad       String?
+  categoria       String
+  resultado       String
+  actorReferencia String?  @map("actor_referencia")
+  referenciaActor String?  @map("referencia_actor")
+  requestId       String   @map("request_id")
+  creadoEn        DateTime @default(now()) @map("creado_en") @db.Timestamptz(3)
+
+  @@index([creadoEn])
+  @@index([evento])
+  @@map("auditoria_operacion_mvp")
+}
+
+/// Contadores atómicos por clave pseudónima y política.
+model LimiteIntentosMvp {
+  id           String    @id
+  claveTecnica String    @map("clave_tecnica")
+  politica     String
+  ocurrencias  DateTime[] @default([]) @db.Timestamptz(3)
+  noAntes      DateTime? @map("no_antes") @db.Timestamptz(3)
+  actualizadoEn DateTime @default(now()) @updatedAt @map("actualizado_en") @db.Timestamptz(3)
+
+  @@unique([claveTecnica, politica])
+  @@map("limites_intentos_mvp")
+}

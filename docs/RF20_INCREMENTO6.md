@@ -1,5 +1,7 @@
 # RF20 — Incremento 6 (2026-11-25)
 
+> **Versión pública saneada.** Identidades de instalación, cuentas y registros operativos privados se omiten o se representan mediante marcadores. Los originales completos se conservan solo localmente; esta edición no es una nueva comprobación funcional ni del entorno.
+
 ## Estado y bloqueos
 
 Parcial local; NO se declara RF20 completo. Leídos agents.md, DERCAS DOCX, adicendum y contrato §9/D21. Incrementos 1–5 preservados. No se instalaron dependencias, iniciaron conexiones/migraciones BD, enviaron HTTP/push reales, ni modificaron clientes, DECISIONES o ESTADO. Sin add/commit/push.
@@ -10,7 +12,7 @@ Parcial local; NO se declara RF20 completo. Leídos agents.md, DERCAS DOCX, adic
 
 ## Baseline y delta exclusivo
 
-Baseline previo a editar: `C:\Users\samue\AppData\Local\Temp\opencode\rf20-inc6-baseline.json`, SHA256 + contenido de src/docs/prisma y CONTRATO_API. `git status` inicial tenía 8 archivos tracked modificados y los incrementos RF20 sin seguimiento; no se revirtió ninguno. El baseline es local operativo, no un archivo a versionar.
+Baseline previo a editar: `<RUTA_PRIVADA_LOCAL>`, SHA256 + contenido de src/docs/prisma y CONTRATO_API. `git status` inicial tenía 8 archivos tracked modificados y los incrementos RF20 sin seguimiento; no se revirtió ninguno. El baseline es local operativo, no un archivo a versionar.
 
 Archivos del incremento:
 

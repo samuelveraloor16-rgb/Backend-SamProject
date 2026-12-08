@@ -1,0 +1,134 @@
+{
+  "version": "B1_B_RECUPERADO_OFFLINE_V1",
+  "alcance": "Transcripcion sanitizada de ultimas salidas observadas, no firma ni recibo PostgreSQL",
+  "cwd": "Backend-SamProject",
+  "preparacionIntegral": "PARCIAL_FAIL_CODIGO_HARNESS_PENDIENTE",
+  "operativo": false,
+  "sqlAplicado": false,
+  "runtimeExecuted": false,
+  "serviciosIniciados": false,
+  "fullSuitePass": false,
+  "coherenciaTresClientes": "NO_EJECUTADA",
+  "runs": [
+    {
+      "id": "G1",
+      "command": "node scripts/generate-global-private-client.cjs",
+      "validate": "PASS",
+      "generate": "PASS",
+      "prismaLocalVersion": "7.10.1",
+      "privateFiles": 23,
+      "exit": 0
+    },
+    {
+      "id": "G2",
+      "command": "node scripts/generate-global-pg-local-client.cjs",
+      "validate": "PASS",
+      "generate": "PASS",
+      "prismaLocalVersion": "7.10.1",
+      "privateFiles": 23,
+      "exit": 0
+    },
+    {
+      "id": "J1",
+      "command": "node node_modules/jest/bin/jest.js --config jest.config.js --runInBand --no-cache --cacheDirectory .artifacts/jest-b1b-offline --runTestsByPath test/operacion-global/auth-b1-offline.spec.ts test/operacion-global/seguridad-operacion-global.spec.ts test/operacion-global/consultas-globales.spec.ts test/operacion-global/proteccion-consultas-global.spec.ts test/operacion-global/prisma-consultas-globales.spec.ts test/operacion-global/persistencia-auth-b1b.spec.ts test/operacion-global/continuacion-auth-b1b.spec.ts",
+      "passedSuites": 7,
+      "failedSuites": 0,
+      "passedTests": 353,
+      "failedTests": 0,
+      "skippedTests": 0,
+      "snapshots": 0,
+      "exit": 0
+    },
+    {
+      "id": "J2",
+      "command": "node node_modules/jest/bin/jest.js --config jest.config.js --runInBand --no-cache --cacheDirectory .artifacts/jest-b1b-offline --runTestsByPath test/operacion-global/preparacion-global.spec.ts --testNamePattern 'criptografia real offline|inventario SQL estatico'",
+      "passedSuites": 1,
+      "failedSuites": 0,
+      "passedTests": 39,
+      "failedTests": 0,
+      "skippedTests": 22,
+      "totalTests": 61,
+      "snapshots": 0,
+      "exit": 0,
+      "limite": "Parser inventario historico, no sintaxis/runtime del delta B1-b; skips deliberados reloj/cadena/NTFS/ACL"
+    },
+    {
+      "id": "J3",
+      "command": "node node_modules/jest/bin/jest.js --config jest.config.js --runInBand --no-cache --cacheDirectory .artifacts/jest-b1b-offline --runTestsByPath test/operacion-global/pg-local-runner.spec.ts --testNamePattern 'FaultController real|Flujo escenarios'",
+      "passedSuites": 1,
+      "failedSuites": 0,
+      "passedTests": 14,
+      "failedTests": 0,
+      "skippedTests": 63,
+      "totalTests": 77,
+      "snapshots": 0,
+      "exit": 0,
+      "limite": "FaultController y flujo con TX/workers DOBLES, no actor/fixture/FS/SQL/procesos reales"
+    },
+    {
+      "id": "T1",
+      "command": "node node_modules/typescript/bin/tsc --project tsconfig.json --noEmit --incremental false",
+      "errors": 0,
+      "exit": 0
+    },
+    {
+      "id": "L1",
+      "preparePowerShell": "$a=Get-Content docs/B1_A_SEGURIDAD_GLOBAL_OFFLINE.md -Raw; $b=Get-Content docs/B1_B_PERSISTENCIA_AUTH_PREPARACION.md -Raw; $F=([regex]::Match($a,'```text\\r?\\n([\\s\\S]*?)\\r?\\n```').Groups[1].Value -split '\\r?\\n' | ForEach-Object {($_.Trim() -split '\\s+')[0]}); $s=$b.Substring($b.IndexOf('### Lint L1')); $F+=([regex]::Match($s,'```text\\r?\\n([\\s\\S]*?)\\r?\\n```').Groups[1].Value -split '\\r?\\n'); $F+=@('test/operacion-global/continuacion-auth-b1b.spec.ts','harness/pg-local/resources.ts','harness/pg-local/evidence.ts','harness/pg-local/flow.ts','test/operacion-global/pg-local-runner.spec.ts')",
+      "command": "node node_modules/eslint/bin/eslint.js --no-fix --global require --global module --global process --global console --global Buffer --global __dirname --global __filename $F",
+      "paths": 48,
+      "errors": 0,
+      "warnings": 0,
+      "exit": 0
+    },
+    {
+      "id": "S",
+      "commandPowerShell": "$files=@('scripts/global-pg-local-runner.cjs','scripts/global-private-e2e.cjs','scripts/global-private-auth-schema.cjs','scripts/generate-global-private-client.cjs','scripts/generate-global-pg-local-client.cjs','scripts/global-private-sql.cjs','eslint.config.mjs'); foreach ($f in $files) { node --check $f; if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE} }; $tokens=$null; $errors=$null; [System.Management.Automation.Language.Parser]::ParseFile((Join-Path (Get-Location) 'scripts/global-pg-local-launcher.ps1'),[ref]$tokens,[ref]$errors)>$null",
+      "nodeSyntaxFiles": 7,
+      "nodeSyntaxFailures": 0,
+      "powerShellParserErrors": 0,
+      "launcherExecuted": false,
+      "exit": 0
+    },
+    {
+      "id": "N0",
+      "command": "node scripts/global-pg-local-runner.cjs",
+      "status": "NO_OP",
+      "runImplementado": false,
+      "runtimeExecuted": false,
+      "blockersHistoricos": ["AUTH_B1_SCHEMA_CLIENT_INCOMPATIBLE", "AEAD_T1_RESERVATION_MISSING", "AUDIT_COVERAGE_SLOTS_MISSING"],
+      "exit": 0
+    },
+    {
+      "id": "NP",
+      "command": "node scripts/global-pg-local-runner.cjs plan",
+      "status": "OFFLINE_PLAN_BLOCKED_B1",
+      "runImplementado": false,
+      "runtimeExecuted": false,
+      "blockersHistoricos": ["AUTH_B1_SCHEMA_CLIENT_INCOMPATIBLE", "AEAD_T1_RESERVATION_MISSING", "AUDIT_COVERAGE_SLOTS_MISSING"],
+      "exit": 0
+    }
+  ],
+  "integridad": {
+    "status": "PASS_STATIC_INTEGRITY_ONLY",
+    "manifest": "docs/borradores/B1_B_AUTH_MANIFIESTO.json",
+    "manifestEntries": 55,
+    "sources": 9,
+    "privateArtifacts": 46,
+    "missing": 0,
+    "mismatch": 0,
+    "manualInventoryReanudacion": 22,
+    "manualInventoryHistoricoSeparado": 32,
+    "cacheFamily": ".artifacts/jest-b1b-offline",
+    "observedCacheFilesTotal": 149,
+    "sqlSha256": "f89db67d711004b9ec0b5db9f2ddd7072f984e5fe2776c5c427d430ae8d3bb12",
+    "privateBaseInventorySha256": "68c8d6072469edcec058aeeb3691caa0da67d485d20ff54b86904de48f1a9664",
+    "privatePgInventorySha256": "9a7e100b9aa33ed70636f5d75c8209af29c1513d837bed68ce2b3d96658d85b7",
+    "protectedBaselineAndFinalEqual": {
+      "prisma/schema.prisma": "8359ffe15e3eea5e47877aa707ca05d97998c2bdd42a8984d40a66ae11bff3ce",
+      "node_modules/.prisma/client/index.d.ts": "6cbab1aaa7c62bb394bae1f33d33b89592425f66e32ca95468270dd3c5c8725d",
+      "node_modules/.prisma/client/index.js": "efc5a3dbb097996fced028d729b4c6e1a5ff81147b131d45af0591be1d54edbb"
+    },
+    "exit": 0
+  },
+  "limite": "Ningun resultado de dobles ni hashes acredita PostgreSQL, durabilidad, operacion B1 o coherencia de tres clientes"
+}

@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "./.artifacts/operacion-mvp-dist",
+    "rootDir": "./src",
+    "incremental": false,
+    "declaration": false,
+    "sourceMap": false
+  },
+  "include": ["src/operacion-mvp/**/*.ts"],
+  "exclude": ["node_modules", "**/*.spec.ts"]
+}

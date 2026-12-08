@@ -14,6 +14,8 @@ import {
   type EspacioEntity,
   type EspacioRepository,
   type RolEspacio,
+  type SelectorInvitacion,
+  type ResolucionInvitacion,
 } from '../../dominio/puertos/espacio.repository';
 import {
   TAREA_REPOSITORY,
@@ -232,48 +234,41 @@ export class EspaciosService {
     tokenPlano: string,
     usuarioId: string,
   ): Promise<{ espacio: { id: string; nombre: string; miRol: RolEspacio }; mensaje: string }> {
-    const tokenHash = sha256Hex(tokenPlano);
-    const invitacion = await this.espacios.buscarInvitacionPorTokenHash(tokenHash);
-    if (
-      !invitacion ||
-      invitacion.aceptadaEn !== null ||
-      invitacion.expiraEn.getTime() < Date.now()
-    ) {
-      throw new BadRequestException('La invitación es inválida o ha caducado');
-    }
-    const usuario = await this.usuarios.buscarPorId(usuarioId);
-    if (!usuario) {
-      throw new NotFoundException('Usuario no encontrado');
-    }
-    if (usuario.email.toLowerCase() !== invitacion.email.toLowerCase()) {
-      throw new ForbiddenException('La invitación pertenece a otro correo');
-    }
-    const yaMiembro = await this.espacios.obtenerMembresia(invitacion.espacioId, usuarioId);
-    if (yaMiembro) {
-      throw new ConflictException('Ya eres miembro del espacio');
-    }
-    const espacio = await this.espacios.buscarPorId(invitacion.espacioId);
-    if (!espacio) {
-      throw new NotFoundException('Espacio no encontrado');
-    }
-    try {
-      await this.espacios.aceptarInvitacion({
-        invitacionId: invitacion.id,
-        usuarioId,
-        espacioId: invitacion.espacioId,
-        rol: invitacion.rol,
-      });
-    } catch (error) {
-      // Carrera: la membresía se creó entre el check y la transacción (unique constraint).
-      if ((error as { code?: string }).code === 'P2002') {
-        throw new ConflictException('Ya eres miembro del espacio');
-      }
-      throw error;
-    }
+    return this.aceptarPorSelector({ tokenHash: sha256Hex(tokenPlano) }, usuarioId);
+  }
+
+  /** Operaciones de aplicación preparadas; no añaden rutas HTTP por ID en esta etapa. */
+  aceptarInvitacionPorId(id: string, usuarioId: string) {
+    return this.aceptarPorSelector({ id }, usuarioId);
+  }
+
+  async rechazarInvitacion(selector: SelectorInvitacion, usuarioId: string): Promise<{ mensaje: string }> {
+    await this.resolverInvitacion(selector, usuarioId, 'RECHAZADA');
+    return { mensaje: 'Invitación rechazada' };
+  }
+
+  private async aceptarPorSelector(selector: SelectorInvitacion, usuarioId: string) {
+    const resultado = await this.resolverInvitacion(selector, usuarioId, 'ACEPTADA');
+    if ('error' in resultado || !resultado.membresia) throw new ConflictException('La invitación ya fue resuelta');
     return {
-      espacio: { id: espacio.id, nombre: espacio.nombre, miRol: invitacion.rol },
+      espacio: { ...resultado.espacio, miRol: resultado.membresia.rol },
       mensaje: 'Invitación aceptada',
     };
+  }
+
+  private async resolverInvitacion(selector: SelectorInvitacion, usuarioId: string, resolucion: ResolucionInvitacion) {
+    const resultado = await this.espacios.resolverInvitacion({ selector, usuarioId, resolucion });
+    if ('error' in resultado) {
+      switch (resultado.error) {
+        case 'INVALIDA': throw new BadRequestException('La invitación es inválida o ha caducado');
+        case 'OTRO_CORREO': throw new ForbiddenException('La invitación pertenece a otro correo');
+        case 'YA_MIEMBRO': throw new ConflictException('Ya eres miembro del espacio');
+        case 'CONFLICTO': throw new ConflictException('La invitación ya fue resuelta');
+        case 'USUARIO_NO_ENCONTRADO': throw new NotFoundException('Usuario no encontrado');
+        case 'ESPACIO_NO_ENCONTRADO': throw new NotFoundException('Espacio no encontrado');
+      }
+    }
+    return resultado;
   }
 
   // RF-07: quitar miembro. Solo ADMINISTRADOR. No se puede quitar al último ADMIN ni de un espacio personal.

@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "protocol": "PG_UNICO_STORE_LOCAL_SINTETICO_V1",
+  "nonce": "REEMPLAZAR_POR_32_HEX_NUEVOS_AUTORIZADOS",
+  "scenario": "success",
+  "authorization": {
+    "phase": "exercise",
+    "executionApproved": false,
+    "profileApproved": false,
+    "reference": "PENDIENTE",
+    "profileReference": "PENDIENTE",
+    "exclusions": "SIN_PITR_REWIND_PERDIDA_HISTORIA_NI_FAILOVER",
+    "custodianReference": "PENDIENTE",
+    "rolesReference": "PENDIENTE",
+    "targetReference": "PENDIENTE",
+    "ddlReference": "PENDIENTE",
+    "fixtureReference": "PENDIENTE",
+    "ramKeysReference": "PENDIENTE",
+    "faultReference": "PENDIENTE",
+    "permittedDirectoryReference": "PENDIENTE"
+  },
+  "target": {
+    "host": "127.0.0.1",
+    "port": 5432,
+    "database": "REEMPLAZAR_POR_samproject_g0_pg_NONCE",
+    "databaseOid": null,
+    "systemId": "REEMPLAZAR_TEXTO_EXACTO",
+    "dataDirectory": "C:\\DATA_EXACTO_PENDIENTE",
+    "maintenanceDatabase": "postgres",
+    "creatorRole": "creator_fixture",
+    "ownerRole": "owner_fixture",
+    "appRole": "app_fixture",
+    "verifierRole": "verify_fixture"
+  },
+  "paths": { "approvedDirectory": "C:\\RUTA_PERMITIDA\\pg-local-NONCE" },
+  "provenance": {
+    "buildSha256": "PENDIENTE",
+    "globalV2Sha256": "PENDIENTE",
+    "deltaSha256": "PENDIENTE",
+    "receipts": {}
+  },
+  "policy": {
+    "approvedForTrial": false,
+    "approvalReference": "PENDIENTE",
+    "origin": "https://localhost:8443",
+    "csrfMax": 128,
+    "inputMax": 8192,
+    "bootstrapOrigin": 10,
+    "bootstrapContext": 5,
+    "bootstrapPeriodMs": 300000,
+    "failureAggregation": "COMPARTIDA",
+    "challengeAttempt": "SOLO_FALLO",
+    "window": "MOVIL_EXCLUYE_BORDE",
+    "collision": "MAYOR_ESTRICTAMENTE_MAYOR_QUE_MARCA",
+    "delaysMs": [1000, 2000, 4000, 8000, 16000],
+    "totp": { "algoritmo": "sha1", "t0": 0 }
+  }
+}

@@ -2,6 +2,18 @@ import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { calcularProgreso } from '../../dominio/metricas/progreso';
 import { METRICAS_REPOSITORY, type MetricasRepository } from '../../dominio/puertos/metricas.repository';
 import { calcularRitmoSemanal } from '../../dominio/metricas/ritmo-semanal';
+import type { TareaContable } from '../../dominio/metricas/progreso';
+
+/** Principal global explícito: el caller mantiene autorización y auditoría hasta commit.
+ * No representa una membresía móvil ni habilita lectura de contenido de tareas. */
+export function resumenContableGlobal(principal: {
+  tipo: 'OPERADOR_GLOBAL'; operadorReferencia: string;
+  capacidad: 'plataforma:proyectos:leer-metricas-v2' | 'plataforma:resumen:leer-indicadores-v2';
+}, contables: TareaContable[], corte: Date) {
+  if (principal.tipo !== 'OPERADOR_GLOBAL' || !principal.operadorReferencia
+    || !['plataforma:proyectos:leer-metricas-v2','plataforma:resumen:leer-indicadores-v2'].includes(principal.capacidad)) throw new Error('Principal global inválido');
+  return calcularProgreso(contables, corte);
+}
 
 @Injectable()
 export class MetricasService {

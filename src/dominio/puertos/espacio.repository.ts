@@ -2,6 +2,12 @@
 // membresías e invitaciones. Los adaptadores concretos viven en infraestructura/.
 
 export type RolEspacio = 'ADMINISTRADOR' | 'MIEMBRO';
+export type ResolucionInvitacion = 'ACEPTADA' | 'RECHAZADA';
+export type SelectorInvitacion = { id: string; tokenHash?: never } | { tokenHash: string; id?: never };
+export type ErrorResolucionInvitacion = 'INVALIDA' | 'OTRO_CORREO' | 'YA_MIEMBRO' | 'CONFLICTO' | 'USUARIO_NO_ENCONTRADO' | 'ESPACIO_NO_ENCONTRADO';
+export type ResultadoResolverInvitacion =
+  | { error: ErrorResolucionInvitacion }
+  | { resultado: ResolucionInvitacion; espacio: { id: string; nombre: string }; membresia: MembresiaEntity | null };
 
 export interface EspacioEntity {
   id: string;
@@ -36,6 +42,9 @@ export interface InvitacionEntity {
   invitadoPorId: string | null;
   expiraEn: Date;
   aceptadaEn: Date | null;
+  resultado: 'PENDIENTE' | ResolucionInvitacion;
+  resueltoPorUsuarioId: string | null;
+  resueltaEn: Date | null;
   creadoEn: Date;
 }
 
@@ -66,13 +75,14 @@ export interface EspacioRepository {
 
   crearInvitacion(datos: DatosCrearInvitacion): Promise<InvitacionEntity>;
   buscarInvitacionPorTokenHash(tokenHash: string): Promise<InvitacionEntity | null>;
-  /** Marca la invitación como aceptada (un solo uso) y crea la membresía. Devuelve la membresía creada. */
-  aceptarInvitacion(datos: {
-    invitacionId: string;
+  /** Una TX: lee correo actual del usuario servidor, bloquea, valida, consume y crea membresía.
+   * Nunca recibe email/rol del cliente. Misma resolución solo idempotente con actor acreditado.
+   */
+  resolverInvitacion(datos: {
+    selector: SelectorInvitacion;
     usuarioId: string;
-    espacioId: string;
-    rol: RolEspacio;
-  }): Promise<MembresiaEntity>;
+    resolucion: ResolucionInvitacion;
+  }): Promise<ResultadoResolverInvitacion>;
 
   actualizarRolMembresia(
     espacioId: string,

@@ -1,0 +1,635 @@
+// SamProject - Schema inicial (Fase 1)
+// PostgreSQL + Prisma. IDs cuid(). Fechas ISO 8601 en la API.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum RolEspacio {
+  ADMINISTRADOR
+  MIEMBRO
+}
+
+enum TipoPreferenciaNotificacion {
+  TAREA_ASIGNADA
+  TAREA_POR_VENCER
+  TAREA_VENCIDA
+  COMENTARIO
+  MENCION
+}
+
+/// RF21: matriz propia independiente. CHECK SQL protege MENCION.inApp.
+model PreferenciaNotificacion {
+  usuarioId String
+  tipo TipoPreferenciaNotificacion
+  inApp Boolean @default(false)
+  correo Boolean @default(false)
+  push Boolean @default(true)
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@id([usuarioId, tipo])
+  @@map("preferencias_notificaciones")
+}
+
+enum EstadoTarea {
+  PENDIENTE
+  EN_CURSO
+  HECHA
+}
+
+enum PrioridadTarea {
+  BAJA
+  MEDIA
+  ALTA
+  URGENTE
+}
+
+/// RF22 historial: tipo de transición real registrada. HECHA→HECHA no genera evento.
+enum TipoEventoFinalizacion {
+  FINALIZADA
+  REABIERTA
+}
+
+enum TipoNotificacion {
+  TAREA_ASIGNADA
+  TAREA_POR_VENCER
+  TAREA_VENCIDA
+  COMENTARIO
+  MENCION
+  INVITACION
+  SISTEMA
+}
+
+/// RF-20: plataforma del dispositivo móvil registrado para push.
+enum PlataformaDispositivo {
+  ANDROID
+  IOS
+}
+
+/// RF-20: estados de una fila del outbox push. «Vencida»/reintentos se calculan; no es estado editable.
+enum EstadoPushOutbox {
+  PENDIENTE
+  ENVIADO
+  FALLIDO
+  DESCARTADO
+}
+
+model Usuario {
+  id                String    @id @default(cuid())
+  email             String    @unique
+  nombre            String
+  fotoUrl           String?
+  passwordHash      String
+  /// Versiona los tokens JWT: al incrementarlo, los tokens emitidos antes quedan inválidos (logout / cambio de contraseña).
+  tokenVersion      Int       @default(0)
+  /// HASH (sha256) del token de recuperación; nunca se persiste el token plano.
+  resetTokenHash    String?
+  resetTokenExpires DateTime?
+  creadoEn          DateTime  @default(now())
+  actualizadoEn     DateTime  @updatedAt
+
+  membresias        Membresia[]
+  tareasAsignadas   Tarea[]             @relation("Responsable")
+  comentarios       Comentario[]
+  adjuntos          Adjunto[]
+  notificaciones    Notificacion[]
+  registros         RegistroDeCambios[]
+  proyectosMiembro  ProyectoMiembro[]
+  invitacionesCreadas Invitacion[]      @relation("InvitadoPor")
+  menciones         Mencion[]
+  idempotencias     IdempotenciaComentario[]
+  dispositivos      Dispositivo[]
+  pushOutbox        PushOutbox[]
+  cuotasAsistente   CuotaAsistenteDiaria[]
+
+  preferenciasNotificaciones PreferenciaNotificacion[]
+
+  @@map("usuarios")
+}
+
+/// 17C: contador global, sin contenido ni contexto de proyecto/espacio.
+/// CHECK consumidas 1..20 en migración SQL; purga explícita bajo lock BD.
+model CuotaAsistenteDiaria {
+  usuarioId String
+  diaUTC DateTime @db.Date
+  consumidas Int
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([usuarioId, diaUTC])
+  @@index([diaUTC], map: "cuota_asistente_retencion")
+  @@map("cuotas_asistente_diarias")
+}
+
+model EspacioDeTrabajo {
+  id              String   @id @default(cuid())
+  nombre          String
+  esPersonal      Boolean  @default(false)
+  /// RF-08 / RF-32: el administrador del espacio puede desactivar el asistente de IA.
+  asistenteActivo Boolean  @default(true)
+  creadoEn        DateTime @default(now())
+  actualizadoEn   DateTime @updatedAt
+
+  membresias      Membresia[]
+  proyectos       Proyecto[]
+  etiquetas       Etiqueta[]
+  invitaciones    Invitacion[]
+
+  @@map("espacios_de_trabajo")
+}
+
+model Membresia {
+  id        String     @id @default(cuid())
+  usuarioId String
+  espacioId String
+  rol       RolEspacio @default(MIEMBRO)
+  creadoEn  DateTime   @default(now())
+
+  usuario   Usuario          @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  espacio   EspacioDeTrabajo @relation(fields: [espacioId], references: [id], onDelete: Cascade)
+
+  @@unique([usuarioId, espacioId])
+  @@index([espacioId])
+  @@map("membresias")
+}
+
+/// RF-06: invitación por correo a un espacio. Se guarda HASH del token, nunca el token plano.
+model Invitacion {
+  id           String     @id @default(cuid())
+  tokenHash    String     @unique
+  email        String
+  rol          RolEspacio @default(MIEMBRO)
+  espacioId    String
+  invitadoPorId String?
+  expiraEn     DateTime
+  aceptadaEn   DateTime?
+  creadoEn     DateTime   @default(now())
+
+  espacio      EspacioDeTrabajo @relation(fields: [espacioId], references: [id], onDelete: Cascade)
+  invitadoPor  Usuario?         @relation("InvitadoPor", fields: [invitadoPorId], references: [id], onDelete: SetNull)
+
+  @@index([espacioId])
+  @@index([email])
+  @@map("invitaciones")
+}
+
+model Proyecto {
+  id                 String    @id @default(cuid())
+  nombre             String
+  descripcion        String?
+  fechaInicio        DateTime?
+  fechaFin           DateTime?
+  archivado          Boolean   @default(false)
+  esBandejaDeEntrada Boolean   @default(false)
+  espacioId          String
+  creadoEn           DateTime  @default(now())
+  actualizadoEn      DateTime  @updatedAt
+  /// Borrado lógico opcional: si se elimina, se rellena en vez de borrar el registro físicamente.
+  eliminadoEn        DateTime?
+
+  espacio            EspacioDeTrabajo @relation(fields: [espacioId], references: [id], onDelete: Cascade)
+  tareas             Tarea[]
+  miembros           ProyectoMiembro[]
+
+  @@index([espacioId])
+  @@map("proyectos")
+}
+
+/// RF-10: miembros de un proyecto (además de los miembros del espacio).
+model ProyectoMiembro {
+  id         String   @id @default(cuid())
+  proyectoId String
+  usuarioId  String
+  creadoEn   DateTime @default(now())
+
+  proyecto   Proyecto @relation(fields: [proyectoId], references: [id], onDelete: Cascade)
+  usuario    Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@unique([proyectoId, usuarioId])
+  @@map("proyecto_miembros")
+}
+
+model Tarea {
+  id                String         @id @default(cuid())
+  titulo            String
+  descripcion       String?
+  estado            EstadoTarea    @default(PENDIENTE)
+  prioridad         PrioridadTarea @default(MEDIA)
+  fechaLimite       DateTime?
+  /// Se establece al pasar a HECHA; necesaria para el cálculo de ritmo (RF-22/RF-25).
+  fechaFinalizacion DateTime?
+  proyectoId        String
+  responsableId     String?
+  tareaPadreId      String?
+  creadoEn          DateTime       @default(now())
+  actualizadoEn     DateTime       @updatedAt
+
+  proyecto          Proyecto       @relation(fields: [proyectoId], references: [id], onDelete: Cascade)
+  responsable       Usuario?       @relation("Responsable", fields: [responsableId], references: [id], onDelete: SetNull)
+  tareaPadre        Tarea?         @relation("Subtareas", fields: [tareaPadreId], references: [id], onDelete: Cascade)
+  subtareas         Tarea[]        @relation("Subtareas")
+  etiquetas         TareaEtiqueta[]
+  comentarios       Comentario[]
+  adjuntos          Adjunto[]
+  pushOutbox        PushOutbox[]
+  avisos            Notificacion[]
+
+  @@index([proyectoId, estado])
+  @@index([responsableId])
+  @@index([tareaPadreId])
+  @@map("tareas")
+}
+
+/// RF22 historial de finalizaciones: fotografía inmutable y append-only.
+/// Sin FK ni cascadas: sobrevive al borrado físico de tarea/proyecto y al movimiento.
+/// `proyectoId` es el proyecto en el instante del evento; `ocurridoEn` usa reloj PostgreSQL.
+model EventoFinalizacionTarea {
+  id             String                @id @default(cuid())
+  tareaId        String
+  proyectoId     String
+  estadoAnterior EstadoTarea
+  estadoNuevo    EstadoTarea
+  tipo           TipoEventoFinalizacion
+  usuarioId      String
+  /// Regla RF11 en el instante del evento: true si la tarea no tenía subtareas.
+  contable       Boolean
+  ocurridoEn     DateTime              @default(now()) @db.Timestamptz(3)
+
+  @@index([proyectoId, ocurridoEn])
+  @@index([tareaId, ocurridoEn])
+  @@map("eventos_finalizacion_tarea")
+}
+
+/// RF22 historial: frontera de inicio fijada al aplicar la migración. Una sola fila.
+/// Permite distinguir «sin datos» de «cero finalizaciones» en semanas anteriores.
+model FronteraHistorialFinalizaciones {
+  id    Int      @id
+  desde DateTime @db.Timestamptz(3)
+
+  @@map("frontera_historial_finalizaciones")
+}
+
+model Etiqueta {
+  id        String   @id @default(cuid())
+  nombre    String
+  color     String?
+  espacioId String
+  creadoEn  DateTime @default(now())
+
+  espacio   EspacioDeTrabajo @relation(fields: [espacioId], references: [id], onDelete: Cascade)
+  tareas    TareaEtiqueta[]
+
+  @@unique([nombre, espacioId])
+  @@map("etiquetas")
+}
+
+model TareaEtiqueta {
+  tareaId    String
+  etiquetaId String
+
+  tarea      Tarea    @relation(fields: [tareaId], references: [id], onDelete: Cascade)
+  etiqueta   Etiqueta @relation(fields: [etiquetaId], references: [id], onDelete: Cascade)
+
+  @@id([tareaId, etiquetaId])
+  @@map("tarea_etiquetas")
+}
+
+model Comentario {
+  id            String   @id @default(cuid())
+  texto         String
+  tareaId       String
+  autorId       String
+  creadoEn      DateTime @default(now())
+  actualizadoEn DateTime @updatedAt
+
+  tarea         Tarea    @relation(fields: [tareaId], references: [id], onDelete: Cascade)
+  autor         Usuario  @relation(fields: [autorId], references: [id], onDelete: Cascade)
+  menciones     Mencion[]
+  notificaciones Notificacion[]
+  idempotencias IdempotenciaComentario[]
+  pushOutbox    PushOutbox[]
+
+  @@index([tareaId])
+  @@map("comentarios")
+}
+
+model Adjunto {
+  id            String   @id @default(cuid())
+  nombreArchivo String
+  /// Legacy únicamente: nunca publicar ni promover automáticamente.
+  url           String?
+  reservaId     String? @unique
+  reserva       ReservaAdjunto? @relation(fields: [reservaId], references: [id], onDelete: Restrict)
+  mimeType      String?
+  tamanoBytes   Int?
+  tareaId       String
+  subidoPorId   String
+  creadoEn      DateTime @default(now())
+
+  tarea         Tarea    @relation(fields: [tareaId], references: [id], onDelete: Cascade)
+  subidoPor     Usuario  @relation(fields: [subidoPorId], references: [id], onDelete: Cascade)
+
+  @@index([tareaId])
+  @@map("adjuntos")
+}
+
+enum EstadoAdjuntoPrivado {
+  CUARENTENA
+  ANALIZANDO
+  LISTO
+  RECHAZADO
+  ELIMINACION_PENDIENTE
+}
+
+/// Sin FK a padres: la última clave sobrevive a TODAS sus cascadas.
+/// SUM, correspondencia de contexto y generación monotónica requieren transacción/CAS.
+model ReservaAdjunto {
+  id String @id
+  espacioId String
+  proyectoId String
+  tareaId String
+  actorId String
+  clave String @unique
+  version String?
+  digest String?
+  evidenciaMotor String?
+  evidenciaPolitica String?
+  estado EstadoAdjuntoPrivado @default(CUARENTENA)
+  bytesContabilizados BigInt @default(5242880)
+  bytesReales BigInt?
+  slotOcupado Boolean @default(true)
+  generacion BigInt @default(0)
+  fence BigInt @default(0)
+  leaseHasta DateTime? @db.Timestamptz(3)
+  ioTerminadoEn DateTime? @db.Timestamptz(3)
+  ausenciaConfirmadaEn DateTime? @db.Timestamptz(3)
+  liberadoEn DateTime? @db.Timestamptz(3)
+  creadoEn DateTime @default(now()) @db.Timestamptz(3)
+  proximaEjecucionEn DateTime @default(now()) @db.Timestamptz(3)
+  adjunto Adjunto?
+  @@index([estado, proximaEjecucionEn])
+  @@index([espacioId, tareaId, estado])
+  @@index([actorId])
+  @@index([tareaId])
+  @@index([estado, leaseHasta])
+  @@map("reservas_adjuntos")
+}
+
+/// Acumuladores bajo lock; CHECK local NO acredita SUM de reservas.
+model LedgerAdjuntosEspacio {
+  espacioId String @id
+  bytesOcupados BigInt @default(0)
+  @@map("ledger_adjuntos_espacio")
+}
+
+model LedgerAdjuntosTarea {
+  tareaId String @id
+  espacioId String
+  slotsOcupados Int @default(0)
+  @@index([espacioId])
+  @@map("ledger_adjuntos_tarea")
+}
+
+/// HMAC con namespace/version servidor; ningún secreto o clave cliente en claro.
+model IdempotenciaAdjunto {
+  actorId String
+  operacion String
+  claveHmac String
+  recursoId String
+  contenidoHmac String
+  namespaceVersion String
+  reservaId String?
+  confirmadoEn DateTime? @db.Timestamptz(3)
+  expiraEn DateTime @db.Timestamptz(3)
+  creadoEn DateTime @default(now()) @db.Timestamptz(3)
+  @@id([actorId, operacion, claveHmac])
+  @@index([expiraEn])
+  @@map("idempotencias_adjuntos")
+}
+
+/// Standalone: expirar marcadores/borrar padres no elimina deuda ni claves.
+model OrdenEliminarAdjunto {
+  id String @id
+  reservaId String @unique
+  espacioId String
+  proyectoId String
+  tareaId String
+  clave String @unique
+  version String?
+  estado String @default("PENDIENTE")
+  generacion BigInt @default(0)
+  fence BigInt @default(0)
+  intentos Int @default(0)
+  leaseHasta DateTime? @db.Timestamptz(3)
+  proximaEjecucionEn DateTime @default(now()) @db.Timestamptz(3)
+  creadoEn DateTime @default(now()) @db.Timestamptz(3)
+  completadoEn DateTime? @db.Timestamptz(3)
+  @@index([estado, proximaEjecucionEn])
+  @@index([espacioId, tareaId])
+  @@map("ordenes_eliminar_adjuntos")
+}
+
+model Notificacion {
+  id        String            @id @default(cuid())
+  usuarioId String
+  tipo      TipoNotificacion  @default(SISTEMA)
+  titulo    String
+  cuerpo    String?
+  leida     Boolean           @default(false)
+  datos     Json?
+  creadoEn  DateTime          @default(now())
+  comentarioId String?
+  tareaId String?
+  tarea Tarea? @relation(fields: [tareaId], references: [id], onDelete: Cascade)
+
+  usuario   Usuario           @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  comentario Comentario?      @relation(fields: [comentarioId], references: [id], onDelete: Cascade)
+
+  @@index([usuarioId, leida])
+  @@unique([comentarioId, usuarioId, tipo])
+  @@map("notificaciones")
+}
+
+/// Identidad irreversible sin FK: nunca purgar junto al recurso o aviso.
+model IdentidadAviso {
+  digest String @id
+  @@map("identidades_aviso")
+}
+
+model Mencion {
+  comentarioId String
+  usuarioId String
+  posicion Int
+  comentario Comentario @relation(fields: [comentarioId], references: [id], onDelete: Cascade)
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  @@id([comentarioId, usuarioId])
+  @@map("menciones")
+}
+
+model IdempotenciaComentario {
+  usuarioId String
+  clave String
+  huella String
+  generacion String?
+  comentarioId String?
+  expiraEn DateTime
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  comentario Comentario? @relation(fields: [comentarioId], references: [id], onDelete: SetNull)
+  @@id([usuarioId, clave])
+  @@index([expiraEn])
+  @@map("idempotencias_comentario")
+}
+
+/// RF-34: historial de cambios, solo lectura para el AdminWeb.
+model RegistroDeCambios {
+  id        String   @id @default(cuid())
+  entidad   String
+  entidadId String
+  accion    String
+  detalle   Json?
+  usuarioId String?
+  creadoEn  DateTime @default(now())
+  /// Null identifica legacy NO acreditado; nunca backfill inferido.
+  versionHistorial Int?
+  actorTipo String?
+  /// Contexto durable, no FK ni evidencia de autorización.
+  espacioId String?
+  proyectoId String?
+  tareaId String?
+  proyectoOrigenId String?
+  proyectoDestinoId String?
+
+  usuario   Usuario? @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
+
+  @@index([entidad, entidadId])
+  @@index([usuarioId])
+  @@index([espacioId, proyectoId, creadoEn, id], map: "historial_proyecto_keyset")
+  @@index([espacioId, tareaId, creadoEn, id], map: "historial_tarea_keyset")
+  @@index([espacioId, proyectoOrigenId, creadoEn, id], map: "historial_origen_keyset")
+  @@index([espacioId, proyectoDestinoId, creadoEn, id], map: "historial_destino_keyset")
+  @@index([creadoEn], map: "historial_retencion")
+  @@map("registro_de_cambios")
+}
+
+/// RF-20 (§9.2): dispositivo móvil registrado para push. `tokenPush` es único en BD
+/// y JAMÁS aparece en respuestas, logs ni errores.
+model Dispositivo {
+  id                   String                 @id @default(cuid())
+  usuarioId            String
+  plataforma           PlataformaDispositivo
+  tokenPush            String                 @unique
+  /// Versión de sesión (Usuario.tokenVersion) vigente al registrarse/refrescarse.
+  /// El emisor la revalida en el instante de enviar (§9.7): si no coincide → DESCARTADO.
+  tokenVersionVinculado Int
+  creadoEn             DateTime               @default(now())
+  actualizadoEn        DateTime               @updatedAt
+  /// Diagnóstico: último envío exitoso a este dispositivo (opcional).
+  ultimoEnvioEn        DateTime?
+  /// Transferencia 2 pasos (§9.3): en BD solo el hash SHA-256 del código, TTL 5 min,
+  /// un solo uso. Usarlo o generarlo otra vez lo invalida (se limpia al consumir).
+  codigoTransferenciaHash     String?
+  codigoTransferenciaExpiraEn DateTime?
+
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@index([usuarioId])
+  @@map("dispositivos")
+}
+
+/// RF-20 (§9.4/§9.6): outbox de envíos push. La fila nace en la transacción del negocio
+/// (asignación/comentarios) o en el escaneo de vencimientos;
+/// el envío al proveedor ocurre SIEMPRE después del commit, con revalidación previa.
+/// `claveUnica` es la garantía de dedup (una sola vez por evento).
+model PushOutbox {
+  id             String            @id @default(cuid())
+  /// venc24:<tareaId>:<fechaLimiteISO> · vencfin:<tareaId>:<fechaLimiteISO> ·
+  /// com:<comentarioId>:<usuarioId> · asig:<tareaId>:<uuid> (nunca NULL → la UNIQUE cubre todo).
+  claveUnica     String            @unique
+  usuarioId      String
+  tipo           TipoNotificacion
+  tareaId        String
+  comentarioId   String?
+  estado         EstadoPushOutbox  @default(PENDIENTE)
+  intentos       Int               @default(0)
+  /// Próxima oportunidad de envío (backoff exponencial acotado 1 min → 2 h).
+  proximoIntentoEn DateTime       @default(now())
+  /// Motivo técnico SANITIZADO: sin tokens, sin contenido de comentarios ni títulos.
+  ultimoError    String?
+  enviadoEn      DateTime?
+  creadoEn       DateTime          @default(now())
+  actualizadoEn  DateTime          @updatedAt
+
+  usuario    Usuario     @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  tarea      Tarea       @relation(fields: [tareaId], references: [id], onDelete: Cascade)
+  comentario Comentario? @relation(fields: [comentarioId], references: [id], onDelete: Cascade)
+
+  @@index([estado, proximoIntentoEn])
+  @@index([usuarioId, estado])
+  // Un comentario genera un solo push por destinatario, incluso si es responsable y mencionado.
+  // Para comentarioId NULL la garantía de dedup es claveUnica (NOT NULL).
+  @@unique([comentarioId, usuarioId])
+  @@map("push_outbox")
+}
+
+/// RF20 incremento 3: diario técnico sin tokens/contenido. Conserva tickets aceptados
+/// por generación de vínculo para no reenviarlos si otro dispositivo falla.
+model PushIntento {
+  id             String   @id @default(cuid())
+  outboxId       String
+  dispositivoId  String
+  usuarioId      String
+  vinculoEn      DateTime
+  aceptado       Boolean  @default(false)
+  rechazado      Boolean  @default(false)
+  creadoEn       DateTime @default(now())
+
+  @@index([usuarioId, creadoEn])
+  @@index([outboxId, dispositivoId, vinculoEn, aceptado])
+  @@map("push_intentos")
+}
+// RF21 correo: identidad mínima sin FK destructiva; no retención/purge automático.
+model IdentidadCorreo {
+  digest String @id @db.VarChar(64)
+  @@map("identidades_correo")
+}
+
+model FronteraCorreo {
+  id Int @id
+  desde DateTime @db.Timestamptz(3)
+  @@map("frontera_correo")
+}
+
+// Sin snapshot de dirección ni contenido privado. No se vincula con cascadas.
+model CorreoOutbox {
+  digest String @id @db.VarChar(64)
+  usuarioId String
+  tareaId String
+  comentarioId String?
+  tipo String
+  ocurridoEn DateTime @db.Timestamptz(3)
+  estado String @default("PENDIENTE")
+  intentos Int @default(0)
+  proximoIntentoEn DateTime @default(now()) @db.Timestamptz(3)
+  generacion String?
+  leaseHasta DateTime? @db.Timestamptz(3)
+  @@index([estado, proximoIntentoEn])
+  @@map("correo_outbox")
+}
+// Independent durable PUT identity; no destructive parent FK. Offline 2D only.
+model IntencionPutAdjunto {
+  reservaId String @id
+  clave String @unique
+  generacion BigInt
+  fence BigInt
+  digestEsperado String
+  bytesEsperados BigInt
+  nombreArchivo String
+  mimeType String
+  versionObservada String?
+  versionVerificadaEn DateTime? @db.Timestamptz(3)
+  @@map("intenciones_put_adjuntos")
+}
+

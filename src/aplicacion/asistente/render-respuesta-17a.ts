@@ -49,6 +49,14 @@ export function renderRespuesta17A(referencias: unknown, resultados: ResultadoPu
     for (const k of ['proyectoId', 'calculadoEn', 'meta', 'ventana']) if (Object.hasOwn(d, k)) contexto[k] = d[k];
     // Etiqueta de ruta identifica una selección, nunca la presenta como conjunto completo.
     partes.push(`${etiquetas[fuente.nombre]} — campo ${JSON.stringify(ruta)}: ${JSON.stringify(valor)}\nContexto de esta lectura: ${JSON.stringify(contexto)}`);
+    // Aclarar exclusivamente la semántica del campo seleccionado: no añadir
+    // campos hermanos no seleccionados ni interpretar la pregunta del usuario.
+    if (fuente.nombre === 'obtener_resumen_proyecto' && ruta.length === 2 && ruta[0] === 'metricas' &&
+      (ruta[1] === 'pendientes' || ruta[1] === 'enCurso')) {
+      partes.push(ruta[1] === 'pendientes'
+        ? 'La cifra corresponde exclusivamente al estado PENDIENTE; no incluye EN_CURSO.'
+        : 'La cifra corresponde exclusivamente al estado EN_CURSO; no incluye PENDIENTE.');
+    }
   }
   return partes.join('\n\n');
 }

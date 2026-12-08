@@ -7,6 +7,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { EspaciosService } from './espacios.service';
+import { sha256Hex } from '../auth/auth.service';
 import {
   ESPACIO_REPOSITORY,
   type EspacioRepository,
@@ -57,6 +58,9 @@ function invitacion(parcial: Partial<InvitacionEntity> = {}): InvitacionEntity {
     invitadoPorId: 'user-1',
     expiraEn: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
     aceptadaEn: null,
+    resultado: 'PENDIENTE',
+    resueltoPorUsuarioId: null,
+    resueltaEn: null,
     creadoEn: new Date(),
     ...parcial,
   };
@@ -81,7 +85,7 @@ describe('EspaciosService', () => {
       buscarUsuarioPorEmail: jest.fn(),
       crearInvitacion: jest.fn(),
       buscarInvitacionPorTokenHash: jest.fn(),
-      aceptarInvitacion: jest.fn(),
+      resolverInvitacion: jest.fn(),
       actualizarRolMembresia: jest.fn(),
       eliminarMembresia: jest.fn(),
     };
@@ -225,70 +229,67 @@ describe('EspaciosService', () => {
   describe('aceptarInvitacion (RF-06)', () => {
     const tokenPlano = 'a'.repeat(64);
 
-    it('acepta con token válido: crea membresía y marca invitación usada', async () => {
-      espacios.buscarInvitacionPorTokenHash.mockResolvedValue(invitacion({ rol: 'MIEMBRO' }));
-      usuarios.buscarPorId.mockResolvedValue({
-        id: 'user-2', email: 'nuevo@example.com', nombre: 'Nuevo', fotoUrl: null,
-        passwordHash: 'h', tokenVersion: 0, resetTokenHash: null, resetTokenExpires: null,
-        creadoEn: new Date(), actualizadoEn: new Date(),
-      });
-      espacios.obtenerMembresia.mockResolvedValue(null);
-      espacios.buscarPorId.mockResolvedValue(espacio());
-      espacios.aceptarInvitacion.mockResolvedValue(membresia({ usuarioId: 'user-2', rol: 'MIEMBRO' }));
+    it('ID usa la misma operación sin email/rol cliente y devuelve rol actual', async () => {
+      espacios.resolverInvitacion.mockResolvedValue({ resultado: 'ACEPTADA', espacio: { id: 'esp-1', nombre: 'Equipo' }, membresia: membresia({ rol: 'MIEMBRO' }) });
+      const respuesta = await service.aceptarInvitacionPorId('inv-1', 'user-2');
+      expect(espacios.resolverInvitacion).toHaveBeenCalledWith({ selector: { id: 'inv-1' }, usuarioId: 'user-2', resolucion: 'ACEPTADA' });
+      expect(respuesta.espacio.miRol).toBe('MIEMBRO');
+    });
+
+    it('prepara rechazo por ID y por hash sin exponer token', async () => {
+      espacios.resolverInvitacion.mockResolvedValue({ resultado: 'RECHAZADA', espacio: { id: 'esp-1', nombre: 'Equipo' }, membresia: null });
+      await expect(service.rechazarInvitacion({ id: 'inv-1' }, 'user-2')).resolves.toEqual({ mensaje: 'Invitación rechazada' });
+      await service.rechazarInvitacion({ tokenHash: 'hash' }, 'user-2');
+      expect(espacios.resolverInvitacion).toHaveBeenLastCalledWith({ selector: { tokenHash: 'hash' }, usuarioId: 'user-2', resolucion: 'RECHAZADA' });
+    });
+
+    it('contrapuesta/desmembresía no obtiene éxito', async () => {
+      espacios.resolverInvitacion.mockResolvedValue({ error: 'CONFLICTO' });
+      await expect(service.aceptarInvitacionPorId('inv-1', 'user-2')).rejects.toBeInstanceOf(ConflictException);
+      await expect(service.rechazarInvitacion({ id: 'inv-1' }, 'user-2')).rejects.toBeInstanceOf(ConflictException);
+    });
+
+    it('delega token hasheado al puerto atómico sin prechecks fuera de TX', async () => {
+      espacios.resolverInvitacion.mockResolvedValue({ resultado: 'ACEPTADA', espacio: { id: 'esp-1', nombre: 'Equipo Marketing' }, membresia: membresia({ usuarioId: 'user-2', rol: 'MIEMBRO' }) });
       const resp = await service.aceptarInvitacion(tokenPlano, 'user-2');
       expect(resp.mensaje).toBe('Invitación aceptada');
       expect(resp.espacio).toEqual({ id: 'esp-1', nombre: 'Equipo Marketing', miRol: 'MIEMBRO' });
-      expect(espacios.aceptarInvitacion).toHaveBeenCalledWith(
-        expect.objectContaining({ invitacionId: 'inv-1', usuarioId: 'user-2', rol: 'MIEMBRO' }),
-      );
+      expect(espacios.resolverInvitacion).toHaveBeenCalledWith({ selector: { tokenHash: sha256Hex(tokenPlano) }, usuarioId: 'user-2', resolucion: 'ACEPTADA' });
+      expect(usuarios.buscarPorId).not.toHaveBeenCalled();
+      expect(espacios.buscarInvitacionPorTokenHash).not.toHaveBeenCalled();
     });
 
     it('rechaza token inexistente con 400', async () => {
-      espacios.buscarInvitacionPorTokenHash.mockResolvedValue(null);
+      espacios.resolverInvitacion.mockResolvedValue({ error: 'INVALIDA' });
       await expect(service.aceptarInvitacion(tokenPlano, 'user-2')).rejects.toBeInstanceOf(
         BadRequestException,
       );
     });
 
     it('rechaza token caducado con 400', async () => {
-      espacios.buscarInvitacionPorTokenHash.mockResolvedValue(
-        invitacion({ expiraEn: new Date(Date.now() - 1000) }),
-      );
+      espacios.resolverInvitacion.mockResolvedValue({ error: 'INVALIDA' });
       await expect(service.aceptarInvitacion(tokenPlano, 'user-2')).rejects.toBeInstanceOf(
         BadRequestException,
       );
     });
 
     it('rechaza token ya usado con 400', async () => {
-      espacios.buscarInvitacionPorTokenHash.mockResolvedValue(
-        invitacion({ aceptadaEn: new Date() }),
-      );
+      espacios.resolverInvitacion.mockResolvedValue({ error: 'INVALIDA' });
       await expect(service.aceptarInvitacion(tokenPlano, 'user-2')).rejects.toBeInstanceOf(
         BadRequestException,
       );
     });
 
     it('rechaza si el correo autenticado no coincide (403)', async () => {
-      espacios.buscarInvitacionPorTokenHash.mockResolvedValue(invitacion());
-      usuarios.buscarPorId.mockResolvedValue({
-        id: 'user-3', email: 'otro@example.com', nombre: 'Otro', fotoUrl: null,
-        passwordHash: 'h', tokenVersion: 0, resetTokenHash: null, resetTokenExpires: null,
-        creadoEn: new Date(), actualizadoEn: new Date(),
-      });
+      espacios.resolverInvitacion.mockResolvedValue({ error: 'OTRO_CORREO' });
       await expect(service.aceptarInvitacion(tokenPlano, 'user-3')).rejects.toBeInstanceOf(
         ForbiddenException,
       );
-      expect(espacios.aceptarInvitacion).not.toHaveBeenCalled();
+      expect(espacios.resolverInvitacion).toHaveBeenCalledTimes(1);
     });
 
     it('rechaza con 409 si el usuario ya es miembro', async () => {
-      espacios.buscarInvitacionPorTokenHash.mockResolvedValue(invitacion());
-      usuarios.buscarPorId.mockResolvedValue({
-        id: 'user-2', email: 'nuevo@example.com', nombre: 'Nuevo', fotoUrl: null,
-        passwordHash: 'h', tokenVersion: 0, resetTokenHash: null, resetTokenExpires: null,
-        creadoEn: new Date(), actualizadoEn: new Date(),
-      });
-      espacios.obtenerMembresia.mockResolvedValue(membresia({ usuarioId: 'user-2' }));
+      espacios.resolverInvitacion.mockResolvedValue({ error: 'YA_MIEMBRO' });
       await expect(service.aceptarInvitacion(tokenPlano, 'user-2')).rejects.toBeInstanceOf(
         ConflictException,
       );

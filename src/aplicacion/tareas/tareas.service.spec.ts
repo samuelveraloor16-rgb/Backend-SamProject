@@ -142,7 +142,7 @@ describe('TareasService', () => {
       buscarUsuarioPorEmail: jest.fn(),
       crearInvitacion: jest.fn(),
       buscarInvitacionPorTokenHash: jest.fn(),
-      aceptarInvitacion: jest.fn(),
+      resolverInvitacion: jest.fn(),
       actualizarRolMembresia: jest.fn(),
       eliminarMembresia: jest.fn(),
     };

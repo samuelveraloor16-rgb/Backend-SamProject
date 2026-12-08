@@ -1,0 +1,98 @@
+[
+  {
+    "file": "gpt-oss-gpt_oss_tokenizer.py",
+    "url": "https://raw.githubusercontent.com/openai/gpt-oss/277020131d524f06bed5f66b694a92ed7f6e5224/gpt_oss/tokenizer.py",
+    "revision": "277020131d524f06bed5f66b694a92ed7f6e5224",
+    "sha256": "600c6c0b81bce38d8014ebde2c4a9058743b1088c35c03e0828b98894c92ce32",
+    "bytes": 1002,
+    "license": "Apache-2.0"
+  },
+  {
+    "file": "gpt-oss-LICENSE",
+    "url": "https://raw.githubusercontent.com/openai/gpt-oss/277020131d524f06bed5f66b694a92ed7f6e5224/LICENSE",
+    "revision": "277020131d524f06bed5f66b694a92ed7f6e5224",
+    "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "bytes": 11358,
+    "license": "Apache-2.0"
+  },
+  {
+    "file": "harmony-README.md",
+    "url": "https://raw.githubusercontent.com/openai/harmony/abd677f7ac962629c808197caa1feb9e3e95d2b0/README.md",
+    "revision": "abd677f7ac962629c808197caa1feb9e3e95d2b0",
+    "sha256": "c38c6a52720adebbdd90e691d2db5fd0711952cb22c7b13246786924375975da",
+    "bytes": 7462,
+    "license": "Apache-2.0"
+  },
+  {
+    "file": "harmony-LICENSE",
+    "url": "https://raw.githubusercontent.com/openai/harmony/abd677f7ac962629c808197caa1feb9e3e95d2b0/LICENSE",
+    "revision": "abd677f7ac962629c808197caa1feb9e3e95d2b0",
+    "sha256": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd",
+    "bytes": 11357,
+    "license": "Apache-2.0"
+  },
+  {
+    "file": "tokenizer.json",
+    "url": "https://huggingface.co/openai/gpt-oss-20b/resolve/6cee5e81ee83917806bbde320786a8fb61efebee/tokenizer.json",
+    "revision": "6cee5e81ee83917806bbde320786a8fb61efebee",
+    "sha256": "0614fe83cadab421296e664e1f48f4261fa8fef6e03e63bb75c20f38e37d07d3",
+    "bytes": 27868174,
+    "license": "Apache-2.0"
+  },
+  {
+    "file": "tokenizer_config.json",
+    "url": "https://huggingface.co/openai/gpt-oss-20b/resolve/6cee5e81ee83917806bbde320786a8fb61efebee/tokenizer_config.json",
+    "revision": "6cee5e81ee83917806bbde320786a8fb61efebee",
+    "sha256": "9279e942392b742d633c7adbb89ebe002c98399db8926a7af5125c726f404070",
+    "bytes": 4200,
+    "license": "Apache-2.0"
+  },
+  {
+    "file": "chat_template.jinja",
+    "url": "https://huggingface.co/openai/gpt-oss-20b/resolve/6cee5e81ee83917806bbde320786a8fb61efebee/chat_template.jinja",
+    "revision": "6cee5e81ee83917806bbde320786a8fb61efebee",
+    "sha256": "a4c9919cbbd4acdd51ccffe22da049264b1b73e59055fa58811a99efbd7c8146",
+    "bytes": 16738,
+    "license": "Apache-2.0"
+  },
+  {
+    "file": "LICENSE",
+    "url": "https://huggingface.co/openai/gpt-oss-20b/resolve/6cee5e81ee83917806bbde320786a8fb61efebee/LICENSE",
+    "revision": "6cee5e81ee83917806bbde320786a8fb61efebee",
+    "sha256": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd",
+    "bytes": 11357,
+    "license": "Apache-2.0"
+  },
+  {
+    "file": "wheels/tokenizers-0.22.1-cp39-abi3-win_amd64.whl",
+    "url": "https://files.pythonhosted.org/packages/b3/46/e33a8c93907b631a99377ef4c5f817ab453d0b34f93529421f42ff559671/tokenizers-0.22.1-cp39-abi3-win_amd64.whl",
+    "revision": "0.22.1",
+    "sha256": "65fd6e3fb11ca1e78a6a93602490f134d1fdeb13bcef99389d5102ea318ed138",
+    "bytes": 2674684,
+    "license": "Apache-2.0 (wheel METADATA classifier; pinned upstream LICENSE)"
+  },
+  {
+    "file": "wheels/jinja2-3.1.6-py3-none-any.whl",
+    "url": "https://files.pythonhosted.org/packages/62/a1/3d680cbfd5f4b8f15abc1d571870c5fc3e594bb582bc3b64ea099db13e56/jinja2-3.1.6-py3-none-any.whl",
+    "revision": "3.1.6",
+    "sha256": "85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67",
+    "bytes": 134899,
+    "license": "BSD-3-Clause (included wheel LICENSE.txt)"
+  },
+  {
+    "file": "wheels/markupsafe-3.0.3-cp314-cp314-win_amd64.whl",
+    "url": "https://files.pythonhosted.org/packages/28/52/182836104b33b444e400b14f797212f720cbc9ed6ba34c800639d154e821/markupsafe-3.0.3-cp314-cp314-win_amd64.whl",
+    "revision": "3.0.3",
+    "sha256": "bdc919ead48f234740ad807933cdf545180bfbe9342c2bb451556db2ed958581",
+    "bytes": 15341,
+    "license": "BSD-3-Clause"
+  },
+  {
+    "file": "tokenizers-LICENSE",
+    "url": "https://raw.githubusercontent.com/huggingface/tokenizers/afaae088837b277c19f90604a1111a272838857b/LICENSE",
+    "revision": "afaae088837b277c19f90604a1111a272838857b",
+    "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+    "bytes": 11357,
+    "license": "Apache-2.0"
+  }
+]

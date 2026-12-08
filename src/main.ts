@@ -3,8 +3,10 @@ import { NestFactory } from '@nestjs/core';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './interfaces/http/http-exception.filter';
+import { selectHttpHost } from './bootstrap/http-host';
 
 async function bootstrap(): Promise<void> {
+  const host = selectHttpHost(process.env.HOST);
   const app = await NestFactory.create(AppModule);
 
   app.use(helmet());
@@ -24,8 +26,8 @@ async function bootstrap(): Promise<void> {
   app.useGlobalFilters(new HttpExceptionFilter());
 
   const port = Number(process.env.PORT ?? 3000);
-  await app.listen(port);
-  new Logger('Bootstrap').log(`SamProject API escuchando en http://localhost:${port}/api/v1`);
+  await app.listen(port, host);
+  new Logger('Bootstrap').log(`SamProject API escuchando en http://${host === '::1' ? '[::1]' : host}:${port}/api/v1`);
 }
 
 void bootstrap();

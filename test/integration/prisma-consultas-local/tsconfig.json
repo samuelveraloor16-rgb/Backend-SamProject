@@ -1,0 +1,12 @@
+{
+  "extends": "../../../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "../../..",
+    "outDir": "../../../.artifacts/prisma-consultas-local",
+    "incremental": false,
+    "declaration": false,
+    "sourceMap": false
+  },
+  "include": ["queries.ts"],
+  "exclude": ["../../../node_modules", "../../../dist"]
+}

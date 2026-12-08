@@ -1,0 +1,96 @@
+// Fragmento PRIVADO de preparación B1-b. Sin datos/defaults/provisionamiento.
+// Mismos modelos AUTH derivados por global-private-auth-schema, no segunda lógica.
+enum DominioUsoAeadGlobal {
+  PREAUTH
+  DESAFIO_MFA
+  SESION
+  TOTP
+}
+
+// Posición de custodia 1..8, no borrable/reutilizable. Identidad de raíz servidor.
+// Una raíz genuinamente nueva se incorpora solo mediante acto independiente.
+model RaizAeadGlobal {
+  posicion Int @id
+  claveReferencia String
+  claveVersion String
+  retiradaEn DateTime? @db.Timestamptz(3)
+  usos UsoAeadGlobal[]
+
+  @@unique([claveReferencia, claveVersion])
+  @@map("raices_aead_globales")
+}
+
+// Cuatro filas por raíz provisionada; cero ledger de nonce/sobre/permiso.
+model UsoAeadGlobal {
+  raizPosicion Int
+  dominio DominioUsoAeadGlobal
+  usados Int
+  version Int
+  raiz RaizAeadGlobal @relation(fields: [raizPosicion], references: [posicion], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([raizPosicion, dominio])
+  @@map("usos_aead_globales")
+}
+
+// Singleton preprovisionado por acto futuro, nunca upsert/default al atender tráfico.
+model AdmisionAuthGlobal {
+  id Int @id
+  version Int
+  observadoEn DateTime @db.Timestamptz(3)
+  solicitudesEn DateTime[] @db.Timestamptz(3)
+  emisionesEn DateTime[] @db.Timestamptz(3)
+  operadores String[]
+
+  @@map("admision_auth_global")
+}
+
+// Pool finito de posiciones 1..300. Alias HMAC de TODO el anillo servidor
+// retenido, no valores/identificadores arbitrarios recibidos por HTTP.
+model PlazaIpAuthGlobal {
+  posicion Int @id
+  version Int
+  aliasResumenes String[]
+  observadoEn DateTime @db.Timestamptz(3)
+  solicitudesEn DateTime[] @db.Timestamptz(3)
+  emisionesEn DateTime[] @db.Timestamptz(3)
+  retenidaHasta DateTime @db.Timestamptz(3)
+  enVuelo Int
+
+  @@map("plazas_ip_auth_global")
+}
+
+// Contabilidad única compartida: mantenida por triggers de TODOS los registros
+// AUTH, no una caché permisiva del proceso. El SQL define la forma canónica.
+model PresupuestoAuthGlobal {
+  id Int @id
+  version Int
+  filas Int
+  bytes BigInt
+  @@map("presupuesto_auth_global")
+}
+
+enum TipoIntervaloAuthGlobal {
+  COBERTURA
+  AGREGADO
+  ROLLOVER
+}
+
+// Diario técnico tipado; no se disfraza de intento individual/actor usuario.
+// ROLLOVER abre en T1 y solo obtiene fin después de ACK conocido de T2.
+model IntervaloAuditoriaAuthGlobal {
+  id String @id
+  instanciaReferencia String
+  politicaReferencia String
+  tipo TipoIntervaloAuthGlobal
+  inicioEn DateTime @db.Timestamptz(3)
+  finEn DateTime? @db.Timestamptz(3)
+  intencionReferencia String
+  transporteOrigen String @db.VarChar(20)
+  entrada String @db.VarChar(20)
+  contextoCsrf String @db.VarChar(20)
+  cuota String @db.VarChar(20)
+  capacidadAdmision String @db.VarChar(20)
+  dependenciaNoVerificable String @db.VarChar(20)
+  @@unique([instanciaReferencia, tipo, inicioEn], map: "intervalo_instancia_tipo_inicio_key")
+  @@map("intervalos_auditoria_auth_global")
+}

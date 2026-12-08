@@ -27,12 +27,12 @@ const ruta = '/api/v1/proyectos/opaco-b1/asistente/consultas';
 const secreto = 'fixture-jwt-b1-solo-memoria';
 
 /** Nest/Express sobre streams de memoria: nunca listen, supertest ni sockets TCP. */
-async function enviar(app: INestApplication, token?: string, raw = '{"pregunta":"Resumen"}') {
+async function enviar(app: INestApplication, token?: string, raw = '{"pregunta":"Resumen"}', path = ruta, method = 'POST') {
   const bloques: Buffer[] = [];
   const socket = new Duplex({ read() {}, write(chunk: Buffer, _encoding, done) { bloques.push(Buffer.from(chunk)); done(); } });
   Object.defineProperty(socket, 'remoteAddress', { value: '127.0.0.1' });
   const req = new IncomingMessage(socket as Socket);
-  req.method = 'POST'; req.url = ruta; req.httpVersion = '1.1';
+  req.method = method; req.url = path; req.httpVersion = '1.1';
   req.httpVersionMajor = 1; req.httpVersionMinor = 1; req.complete = true;
   req.headers = { host: 'memoria.invalid', 'content-type': 'application/json',
     'content-length': String(Buffer.byteLength(raw)) };
@@ -149,6 +149,25 @@ describe('B1: barrera productiva y composición DI interna real, sin IO externo'
     afterEach(async () => {
       try { expect(logger).not.toHaveBeenCalled(); expect(consoleError).not.toHaveBeenCalled(); }
       finally { await app.close(); }
+    });
+    it('consumo GET reusa JWT, solo propio, sin proveedor/tools/reserva ni consulta de proyectos', async () => {
+      reserva.mockImplementation((sql: { text: string }) => {
+        if (sql.text.includes(' AS refill')) return [{ dia: '2026-12-07', refill: '2026-12-08T00:00:00.000Z', retry: 100 }];
+        return [{ consultas: 2, usuario: 4n, global: 4n, inciertas: 0, confirmados: 4n }];
+      });
+      const r = await enviar(app, token, '', '/api/v1/asistente/consumo', 'GET');
+      expect(r.status).toBe(200); expect(r.body).toMatchObject({ proveedorActivo: false,
+        consultas: { consumidas: 2 }, tokens: { cargadosOReservados: 4, realesConfirmados: 4 } });
+      expect(proyecto).not.toHaveBeenCalled(); expect(proveedor).not.toHaveBeenCalled();
+      for (const [sql] of reserva.mock.calls as Array<[{ text: string; values: unknown[] }]>) {
+        expect(sql.text).not.toMatch(/INSERT|UPDATE|DELETE/);
+        expect(sql.values.every(v => v === 'actor-b1' || v === '2026-12-07')).toBe(true);
+      }
+    });
+    it('consumo sin JWT401 y usuarioId de cliente400: ninguna lectura', async () => {
+      expect((await enviar(app, undefined, '', '/api/v1/asistente/consumo', 'GET')).status).toBe(401);
+      expect((await enviar(app, token, '', '/api/v1/asistente/consumo?usuarioId=otro', 'GET')).status).toBe(400);
+      expect(reserva).not.toHaveBeenCalled(); expect(proyecto).not.toHaveBeenCalled();
     });
     function seguro(wire: Awaited<ReturnType<typeof enviar>>, status: number) {
       expect(wire.status).toBe(status); expect(wire.headers['cache-control']).toBe('private, no-store');

@@ -5,11 +5,44 @@ node_modules/
 dist/
 build/
 *.tsbuildinfo
+.artifacts/operacion-global-prisma/
+.artifacts/operacion-global-harness/
+.artifacts/
+.expo-go-sandbox-*/
+Python/
+resources/groq-tokenizer/python/
+resources/groq-tokenizer/wheels/
+resources/groq-tokenizer/runtime.local.json
+# Restos de diagnóstico y evidencia generada; conservarlos sólo en disco.
+/test-debug*.js
+/scripts/groq-integrar-native-console.patch
+/test/integration/prisma-consultas-local/evidence*.jsonl
+prisma/generated/
+__pycache__/
+*.pyc
+*.bak
+*.backup
+*.tmp
+*.temp
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*.dpapi
+*.blob
+pg-secrets.cjs
+mvp-private-control*
+*.dump
+*.sql.gz
+*.sql.zip
 
 # Variables de entorno y secretos
 .env
 .env.local
 .env.*.local
+.env.*
+!.env.example
 
 # Cobertura y logs
 coverage/

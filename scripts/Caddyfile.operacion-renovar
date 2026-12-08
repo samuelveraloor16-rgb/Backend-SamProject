@@ -1,0 +1,14 @@
+{
+    admin off
+    skip_install_trust
+    auto_https disable_redirects
+    storage file_system {
+        root .expo-go-sandbox-b679e217/private/caddy/v2.11.9/data
+    }
+}
+
+https://localhost:8443 {
+    bind 127.0.0.1
+    tls internal
+    respond "Servicio no disponible" 503
+}

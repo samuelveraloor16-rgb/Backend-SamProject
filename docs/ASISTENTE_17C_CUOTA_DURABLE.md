@@ -1,5 +1,7 @@
 # 17C — Cuota durable privada (D17-03)
 
+> **Versión pública saneada.** Identidades de instalación, cuentas y registros operativos privados se omiten o se representan mediante marcadores. Los originales completos se conservan solo localmente; esta edición no es una nueva comprobación funcional ni del entorno. IA **PARCIAL, pendiente de validación integral**. Los estados activos/desplegados descritos son históricos, no acreditación del estado actual; esta publicación no habilita egreso ni modifica gates OFF.
+
 ## Alcance y estado — 2026-11-30
 
 Implementación local conforme a CONTRATO_API §19 v1.18.17B.1-R. Autorización: código y **nueva migración preparada offline**, NO aplicación. Leídos agents.md, DERCAS DOCX completo, adicendum v1.2, contrato y schema vigentes, memorias `samproject/contexto-general` (#13) y `samproject/adminweb-scope` (#15).
@@ -72,7 +74,7 @@ Casos:20/21,80 reservas con dos instancias/doble compartido, otro usuario/reinic
 
 ## Única validación PostgreSQL real autorizada — 2026-11-30 — STOP por permisos
 
-**Resultado: NOTRUN.** Primer bloqueo preparatorio: herramienta `patch`, `permission.rejected`, mensaje exacto `Permission denied: edit`, al solicitar creación de un arnés nuevo propio bajo `C:/Users/samue/AppData/Local/Temp/samproject-pg-5fa17585-6118-49fc-bd26-1286a646ba91/` (`validate.cjs`, `run.ps1`). La herramienta devolvió `content: []`; no se acreditó creación del arnés. No se corrigió, reintentó ni se utilizó otra vía. No se ampliaron permisos/configuración ni se solicitó bypass. Este registro no convierte el bloqueo en fallo del producto o PostgreSQL.
+**Resultado: NOTRUN.** Primer bloqueo preparatorio: herramienta `patch`, `permission.rejected`, mensaje exacto `Permission denied: edit`, al solicitar creación de un arnés nuevo propio bajo `<RUTA_PRIVADA_LOCAL>` (`validate.cjs`, `run.ps1`). La herramienta devolvió `content: []`; no se acreditó creación del arnés. No se corrigió, reintentó ni se utilizó otra vía. No se ampliaron permisos/configuración ni se solicitó bypass. Este registro no convierte el bloqueo en fallo del producto o PostgreSQL.
 
 ### Lecturas y comprobaciones realmente ejecutadas antes del bloqueo
 

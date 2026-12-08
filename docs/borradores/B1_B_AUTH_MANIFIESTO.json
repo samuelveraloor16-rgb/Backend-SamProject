@@ -1,0 +1,75 @@
+{
+  "version": "B1_B_AUTH_PREPARACION_PARCIAL_V1",
+  "sqlAplicado": false,
+  "operativo": false,
+  "ordenSoloRevision": ["docs/borradores/G2_4_operacion_global.NO_EJECUTAR.sql", "docs/borradores/PG_LOCAL_BARRERA_v1.NO_EJECUTAR.sql", "docs/borradores/B1_B_AUTH_PRIVADA.NO_EJECUTAR.sql"],
+  "fuentes": [
+    {"file":"prisma/schema.prisma","sha256":"8359ffe15e3eea5e47877aa707ca05d97998c2bdd42a8984d40a66ae11bff3ce"},
+    {"file":"prisma/auth-global-privado.prisma","sha256":"88d7a4c19348afcb249da691d58dc242494b6437bad6c0088ebf6dd9c83fccd1"},
+    {"file":"prisma/ensayo-pg-local.prisma","sha256":"3fefb96b86d39fbf80b5e78a32ecf738cd8b975e921fd9774a54513fed6b1210"},
+    {"file":"scripts/global-private-auth-schema.cjs","sha256":"c1649500aea278eb2e3bd1e3343746a2d12292878a0516b8bcd11968ae56ee11"},
+    {"file":"scripts/generate-global-private-client.cjs","sha256":"ab6211a41e7865f773d6d3819527f3863ee3a43bdc109abc88d476cf6a815b3c"},
+    {"file":"scripts/generate-global-pg-local-client.cjs","sha256":"c2c62054db63ba7832c6f90b2cb58dbb55b31597033410ffc5b946ecb7913188"},
+    {"file":"docs/borradores/G2_4_operacion_global.NO_EJECUTAR.sql","sha256":"656018b3209c5d68b12f4f4fb58cf8fa4ab269e5fb2d31c040dd02df531097eb"},
+    {"file":"docs/borradores/PG_LOCAL_BARRERA_v1.NO_EJECUTAR.sql","sha256":"b054e81f432b8193c9fa735267c62554d16f8fe26bc61c340eb3f168ecb7b2dc"},
+    {"file":"docs/borradores/B1_B_AUTH_PRIVADA.NO_EJECUTAR.sql","sha256":"ca1fe83d70ddf3c808fe8f55d2c81780c5660aa8c5a98e185bfb3f4c1dbd2caf"}
+  ],
+  "familias": [
+    {
+      "directorio":".artifacts/operacion-global-prisma","cantidad":23,"sha256Inventario":"68c8d6072469edcec058aeeb3691caa0da67d485d20ff54b86904de48f1a9664",
+      "archivos":[
+        {"file":".artifacts/operacion-global-prisma/client/client.d.ts","sha256":"d5eb5865d4cbaa9985cc3cfb920b230cdcf3363f1e70903a08dc4baab80b0ce1"},
+        {"file":".artifacts/operacion-global-prisma/client/client.js","sha256":"b0537de53acb6a4fe87eba90c26538e5328748f110c6cdfa4c658e6618e1b37d"},
+        {"file":".artifacts/operacion-global-prisma/client/default.d.ts","sha256":"d5eb5865d4cbaa9985cc3cfb920b230cdcf3363f1e70903a08dc4baab80b0ce1"},
+        {"file":".artifacts/operacion-global-prisma/client/default.js","sha256":"27f67f5742440cc51256289d9122f2acb0715fbc346e2fd8fa9f1d9dc8c6e38d"},
+        {"file":".artifacts/operacion-global-prisma/client/edge.d.ts","sha256":"7378dd41401ba1acff435b9c317a5b919a3d38479ed3dbd4a25c8b4fd623a224"},
+        {"file":".artifacts/operacion-global-prisma/client/edge.js","sha256":"db7a3f4842557d2aade4b068975610edcfdbb48cb6d7b18c001f104b93d282f0"},
+        {"file":".artifacts/operacion-global-prisma/client/index-browser.js","sha256":"d5991f095c1a9dd38e40e3b40abdd9ada79388be0da078a0005d3d1f73311ca4"},
+        {"file":".artifacts/operacion-global-prisma/client/index.d.ts","sha256":"a176e7d6706d43380aeca544c901a5f1943366901ad0fff64201acaa9c61582b"},
+        {"file":".artifacts/operacion-global-prisma/client/index.js","sha256":"f6d4307ad8b244aa4edca7bc2d55e67e0a46f25883639d6fff66a45d2516a1cd"},
+        {"file":".artifacts/operacion-global-prisma/client/package.json","sha256":"d311e59c06602d62a5f80deda772dfbf6a2526852dd9457646578b562c90e5f1"},
+        {"file":".artifacts/operacion-global-prisma/client/query_compiler_fast_bg.js","sha256":"b2371d753aad726da699b0a3748071c67325fb673e7c7eeb3cd6cbe87fef8cfe"},
+        {"file":".artifacts/operacion-global-prisma/client/query_compiler_fast_bg.wasm","sha256":"aa76e6f4e003d86b67de2ed49ea8ddaf98dfc8f30ce73c7bcd0d83ac821f3811"},
+        {"file":".artifacts/operacion-global-prisma/client/query_compiler_fast_bg.wasm-base64.js","sha256":"562fff4df870e1627853179ba2fd156cd87661ec2b7c4b29c77d124c0b9f9cc1"},
+        {"file":".artifacts/operacion-global-prisma/client/runtime/client.d.ts","sha256":"2e3533bc1651aa968a274740771d2189270bd9d28253708e887bfb9b70532ac5"},
+        {"file":".artifacts/operacion-global-prisma/client/runtime/client.js","sha256":"465d87a80cf88e52468d1b4bd60bcaa0ae5e92a3b5974a0073fdbe2a8cf35979"},
+        {"file":".artifacts/operacion-global-prisma/client/runtime/index-browser.d.ts","sha256":"64604f63c6f4540eb43bc6c10c1e33d36f44391e24a51cdab314dfed2bab37b2"},
+        {"file":".artifacts/operacion-global-prisma/client/runtime/index-browser.js","sha256":"96e3cb68f7aaf44959f05718489c0976d5a2c7b6a54aa1f0db1deec7223b9bb4"},
+        {"file":".artifacts/operacion-global-prisma/client/runtime/wasm-compiler-edge.js","sha256":"b392552694b6e49b7e1f95085ffb7ad879301d631b743117e8e0ccaad377cd62"},
+        {"file":".artifacts/operacion-global-prisma/client/schema.prisma","sha256":"5667571486b178834215da235fcdb7f4f488fa772ada0e5f35e439f2b21c1cf0"},
+        {"file":".artifacts/operacion-global-prisma/client/wasm-edge-light-loader.mjs","sha256":"8fcdcc1a0c951fe38e1035913b7f6a9979cac504e62ed6704df2da9c3b45308a"},
+        {"file":".artifacts/operacion-global-prisma/client/wasm-worker-loader.mjs","sha256":"8fffe492af08eeb7eb6eb619121fda0f3752741acd372efb4431040e49f34ec2"},
+        {"file":".artifacts/operacion-global-prisma/prisma.config.ts","sha256":"0157f782db835351e6090ff22311fd0a9434f4f86efdbca3fa0eac8cce8c117f"},
+        {"file":".artifacts/operacion-global-prisma/schema.prisma","sha256":"3f04607358cd8392c0c4ec36b310cb70af8ba31e6c81ff2b42ac829e310d0ce2"}
+      ]
+    },
+    {
+      "directorio":".artifacts/operacion-global-pg-local-prisma","cantidad":23,"sha256Inventario":"9a7e100b9aa33ed70636f5d75c8209af29c1513d837bed68ce2b3d96658d85b7",
+      "archivos":[
+        {"file":".artifacts/operacion-global-pg-local-prisma/client/client.d.ts","sha256":"d5eb5865d4cbaa9985cc3cfb920b230cdcf3363f1e70903a08dc4baab80b0ce1"},
+        {"file":".artifacts/operacion-global-pg-local-prisma/client/client.js","sha256":"b0537de53acb6a4fe87eba90c26538e5328748f110c6cdfa4c658e6618e1b37d"},
+        {"file":".artifacts/operacion-global-pg-local-prisma/client/default.d.ts","sha256":"d5eb5865d4cbaa9985cc3cfb920b230cdcf3363f1e70903a08dc4baab80b0ce1"},
+        {"file":".artifacts/operacion-global-pg-local-prisma/client/default.js","sha256":"27f67f5742440cc51256289d9122f2acb0715fbc346e2fd8fa9f1d9dc8c6e38d"},
+        {"file":".artifacts/operacion-global-pg-local-prisma/client/edge.d.ts","sha256":"7378dd41401ba1acff435b9c317a5b919a3d38479ed3dbd4a25c8b4fd623a224"},
+        {"file":".artifacts/operacion-global-pg-local-prisma/client/edge.js","sha256":"a84e15501e51901058d5bb6003723853ad115d2883725db9366abd8f62e7195f"},
+        {"file":".artifacts/operacion-global-pg-local-prisma/client/index-browser.js","sha256":"bdbb2b486902fdf638a2b0f92a3034aa7b84dcf743e1896524fc6e4cf1508eb0"},
+        {"file":".artifacts/operacion-global-pg-local-prisma/client/index.d.ts","sha256":"b033e5f8d5385769f996c8b8341841a568ab9484d94e643eda8383504589cf49"},
+        {"file":".artifacts/operacion-global-pg-local-prisma/client/index.js","sha256":"72c46c094fd2e04674be987445b28412d3824ce3896ce4d305a90d1b4214ade6"},
+        {"file":".artifacts/operacion-global-pg-local-prisma/client/package.json","sha256":"160b8f317402ec892c9ec9ccd79bab4ae7b44ed99e0dc7fff2ca0f0530080df9"},
+        {"file":".artifacts/operacion-global-pg-local-prisma/client/query_compiler_fast_bg.js","sha256":"b2371d753aad726da699b0a3748071c67325fb673e7c7eeb3cd6cbe87fef8cfe"},
+        {"file":".artifacts/operacion-global-pg-local-prisma/client/query_compiler_fast_bg.wasm","sha256":"aa76e6f4e003d86b67de2ed49ea8ddaf98dfc8f30ce73c7bcd0d83ac821f3811"},
+        {"file":".artifacts/operacion-global-pg-local-prisma/client/query_compiler_fast_bg.wasm-base64.js","sha256":"562fff4df870e1627853179ba2fd156cd87661ec2b7c4b29c77d124c0b9f9cc1"},
+        {"file":".artifacts/operacion-global-pg-local-prisma/client/runtime/client.d.ts","sha256":"2e3533bc1651aa968a274740771d2189270bd9d28253708e887bfb9b70532ac5"},
+        {"file":".artifacts/operacion-global-pg-local-prisma/client/runtime/client.js","sha256":"465d87a80cf88e52468d1b4bd60bcaa0ae5e92a3b5974a0073fdbe2a8cf35979"},
+        {"file":".artifacts/operacion-global-pg-local-prisma/client/runtime/index-browser.d.ts","sha256":"64604f63c6f4540eb43bc6c10c1e33d36f44391e24a51cdab314dfed2bab37b2"},
+        {"file":".artifacts/operacion-global-pg-local-prisma/client/runtime/index-browser.js","sha256":"96e3cb68f7aaf44959f05718489c0976d5a2c7b6a54aa1f0db1deec7223b9bb4"},
+        {"file":".artifacts/operacion-global-pg-local-prisma/client/runtime/wasm-compiler-edge.js","sha256":"b392552694b6e49b7e1f95085ffb7ad879301d631b743117e8e0ccaad377cd62"},
+        {"file":".artifacts/operacion-global-pg-local-prisma/client/schema.prisma","sha256":"6fd39e257452ceab0a9c119783c0f6188fc6fe0a585c21aaaf5e5519e305ef03"},
+        {"file":".artifacts/operacion-global-pg-local-prisma/client/wasm-edge-light-loader.mjs","sha256":"8fcdcc1a0c951fe38e1035913b7f6a9979cac504e62ed6704df2da9c3b45308a"},
+        {"file":".artifacts/operacion-global-pg-local-prisma/client/wasm-worker-loader.mjs","sha256":"8fffe492af08eeb7eb6eb619121fda0f3752741acd372efb4431040e49f34ec2"},
+        {"file":".artifacts/operacion-global-pg-local-prisma/prisma.config.ts","sha256":"0157f782db835351e6090ff22311fd0a9434f4f86efdbca3fa0eac8cce8c117f"},
+        {"file":".artifacts/operacion-global-pg-local-prisma/schema.prisma","sha256":"04a90d8f0d0a5b48c01a94f7e627b54a72a5e325d76fd29ffab88336bd87bfa3"}
+      ]
+    }
+  ]
+}

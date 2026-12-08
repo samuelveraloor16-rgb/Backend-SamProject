@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "outDir": "../../../.artifacts/prisma-consultas-readonly" },
+  "include": ["queries.ts", "sql-policy.ts"]
+}

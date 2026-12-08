@@ -1,5 +1,7 @@
 # RF20 — Incremento 7: scheduler opt-in y frontera de retención
 
+> **Versión pública saneada.** Identidades de instalación, cuentas y registros operativos privados se omiten o se representan mediante marcadores. Los originales completos se conservan solo localmente; esta edición no es una nueva comprobación funcional ni del entorno.
+
 ## Alcance y compatibilidad
 
 Leídos AGENTS, DERCAS DOCX completo, adicendum, contrato §9, D21 e informe6. Preservados incrementos 1–6. No se declara RF20 completo. Sin app real, BD, migraciones/conexiones, HTTP/push, credenciales, ediciones .env, clientes, DECISIONES/ESTADO ni add/commit/push.
@@ -42,5 +44,5 @@ Diseño pendiente, explicado antes de cualquier cambio: separar identidad/tombst
 - `git diff --check`: OK (avisos LF/CRLF preexistentes).
 - Tests nuevos: opt-in estricto, arranque sin ejecución, cadencia real ScheduleModule/fake timers/DI, shutdown, solapamiento manual y automático, liberación tras fallo, sanitización de rechazo inesperado y error detector, reinicio y conservación de evidencia con doble después de 90 días.
 - Regresiones existentes incluyen multiproceso simulado/CAS, aceptación parcial, leases/reloj BD y revocación. Dobles no demuestran aislamiento PostgreSQL ni recepción Android/iOS.
-- Snapshot SHA256 previo `C:/Users/samue/AppData/Local/Temp/opencode/rf20-inc7-baseline.json`; lock previo `rf20-inc7-lock.json`. Revisión contra baseline incluye untracked previos, sin tocar schema/migraciones ni lógica anterior. Sin dependencias ajenas ni upgrades. Pendientes: retención segura con diseño autorizado, validación PostgreSQL autorizada y entrega física.
+- Snapshot SHA256 previo `<RUTA_PRIVADA_LOCAL>`; lock previo `rf20-inc7-lock.json`. Revisión contra baseline incluye untracked previos, sin tocar schema/migraciones ni lógica anterior. Sin dependencias ajenas ni upgrades. Pendientes: retención segura con diseño autorizado, validación PostgreSQL autorizada y entrega física.
 - Comparación SHA256 final: exactamente cinco archivos existentes cambiados y cuatro nuevos, los nueve enumerados; schema/migraciones y todos los demás archivos del baseline conservan su hash.

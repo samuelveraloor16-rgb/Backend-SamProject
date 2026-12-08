@@ -1,4 +1,5 @@
 import type { CandidatoVencimiento, VencimientosRepository } from '../../dominio/puertos/vencimientos.repository';
+import { ModoRecordatorios, validarModoRecordatorios } from '../../dominio/puertos/vencimientos.repository';
 import { PrismaService } from '../prisma/prisma.service';
 import { PrismaPushOutboxRepository } from './prisma-push-outbox.repository';
 import { registrarAviso } from './prisma-inapp.repository';
@@ -18,7 +19,8 @@ export class PrismaVencimientosRepository implements VencimientosRepository {
     return filas as CandidatoVencimiento[];
   }
 
-  async encolarVigente(c: CandidatoVencimiento, ahora: Date): Promise<boolean> {
+  async encolarVigente(c: CandidatoVencimiento, ahora: Date, modo: ModoRecordatorios = 'DEFAULT'): Promise<boolean> {
+    validarModoRecordatorios(modo);
     return this.prisma.$transaction(async tx => {
       // Bloquea las filas que justifican elegibilidad hasta el commit. Borrado,
       // archivo, reasignación y revocación no invalidan la lectura antes del insert.
@@ -39,7 +41,10 @@ export class PrismaVencimientosRepository implements VencimientosRepository {
         claveUnica: `${vencida ? 'vencfin' : 'venc24'}:${c.id}:${c.responsableId}:${tarea.fechaLimite.toISOString()}`,
         usuarioId: c.responsableId, tareaId: c.id, tipo: vencida ? 'TAREA_VENCIDA' as const : 'TAREA_POR_VENCER' as const,
       };
-      await registrarAviso(tx, evento);
+      const registrado = await registrarAviso(tx, evento);
+      // La identidad durable in-app es la existente; no reservar outbox externo,
+      // consumir intentos ni atravesar un dispatcher desactivado en este modo.
+      if (modo === 'SOLO_INAPP') return registrado;
       return new PrismaPushOutboxRepository(this.prisma).enTransaccion(tx).encolar(evento);
     }, { isolationLevel: 'Serializable' });
   }

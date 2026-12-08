@@ -1,0 +1,54 @@
+// FRAGMENTO PROPUESTO: solo se concatena a una copia AISLADA del schema base.
+// NO migracion oficial; NO sustituye la barrera externa/NTFS del contrato original.
+enum EstadoIntentoPgLocal {
+  PREPARADA
+  CONFIRMADA
+  SELLADA
+  INCIERTA
+  FALLIDA_CONOCIDA
+}
+
+// Una unica fila id=1 (CHECK en borrador SQL). Propietario/epoch JAMAS se retoman.
+model GateEnsayoPgLocal {
+  id Int @id
+  propietario String @unique
+  epoch String @unique
+  secuencia Int
+  activaReferencia String? @unique
+  creadoEn DateTime @db.Timestamptz(3)
+  intentos IntentoEnsayoPgLocal[] @relation("HistorialPgLocal")
+  activa IntentoEnsayoPgLocal? @relation("ActivaPgLocal", fields: [activaReferencia], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("gate_ensayo_pg_local")
+}
+
+// Sin payload, hashes de credenciales, tokens, respuestas ni material de MFA.
+// Referencias audit/resultado NO son canales de recuperacion ni autorizan replay.
+model IntentoEnsayoPgLocal {
+  id String @id
+  gateId Int
+  epoch String
+  secuencia Int
+  estado EstadoIntentoPgLocal
+  cierreDiario Boolean @default(false)
+  correlacion String @unique
+  actorReferencia String?
+  ambitoReferencia String?
+  resultadoReferencia String?
+  auditoriaReferencia String? @unique
+  preparadaEn DateTime @db.Timestamptz(3)
+  confirmadaEn DateTime? @db.Timestamptz(3)
+  selladaEn DateTime? @db.Timestamptz(3)
+  // Reserva de sellado ligada a ESTA intención T1, no segundo gate ni ledger.
+  aeadRaizPosicion Int?
+  aeadDominio DominioUsoAeadGlobal?
+  aeadCantidad Int?
+  aeadDesde Int?
+  aeadHasta Int?
+  gate GateEnsayoPgLocal @relation("HistorialPgLocal", fields: [gateId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  seleccionadaPor GateEnsayoPgLocal? @relation("ActivaPgLocal")
+
+  @@unique([epoch, secuencia])
+  @@index([estado])
+  @@map("intentos_ensayo_pg_local")
+}

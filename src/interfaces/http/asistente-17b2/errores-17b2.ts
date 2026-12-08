@@ -20,6 +20,7 @@ export function error17B2(tipo: string): HttpException {
     case 'NO_AUTENTICADO': return controlar17B2(new UnauthorizedException('Autenticación requerida'));
     case 'NO_ENCONTRADO': return controlar17B2(new NotFoundException('Recurso no encontrado'));
     case 'NO_PERMITIDO': return controlar17B2(new ForbiddenException('Asistente desactivado'));
+    case 'CONSENTIMIENTO_REQUERIDO': return controlar17B2(new ForbiddenException('Consentimiento del asistente requerido'));
     case 'NO_DISPONIBLE': return controlar17B2(new ServiceUnavailableException('Servicio no disponible'));
     default: return controlar17B2(new InternalServerErrorException('No se pudo completar la solicitud'));
   }
@@ -49,7 +50,10 @@ export function respuesta17B2(resultado: unknown): { respuesta: string } {
     const e = registro(r.error);
     if (Object.keys(e).length === 2 && typeof e.mensaje === 'string' && typeof e.tipo === 'string' &&
       ['VALIDACION', 'NO_AUTENTICADO', 'NO_ENCONTRADO', 'NO_PERMITIDO', 'NO_DISPONIBLE', 'INTERNO'].includes(e.tipo)) {
-      throw error17B2(e.tipo);
+      // La entrada HTTP ya pasó validación estricta antes de invocar 17A.
+      // VALIDACION aquí también representa argumentos/salida del modelo o tools;
+      // no hay evidencia de que la pregunta del usuario sea inválida.
+      throw error17B2(e.tipo === 'VALIDACION' ? 'NO_DISPONIBLE' : e.tipo);
     }
   }
   throw error17B2('INTERNO');

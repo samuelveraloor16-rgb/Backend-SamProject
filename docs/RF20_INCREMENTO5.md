@@ -1,5 +1,7 @@
 # RF20 incremento 5 — detector de vencimientos invocable
 
+> **Versión pública saneada.** Identidades de instalación, cuentas y registros operativos privados se omiten o se representan mediante marcadores. Los originales completos se conservan solo localmente; esta edición no es una nueva comprobación funcional ni del entorno.
+
 2026-11-25. Implementación local; bloqueo resuelto por aprobación explícita de
 claves por destinatario, registrada por el orquestador. No se declara RF20 completo.
 Se leyeron AGENTS, DERCAS docx, adicendum, contrato §9 y D-21/aclaraciones.
@@ -120,7 +122,7 @@ legacy y descarte pre-I/O. Los seis escenarios de inelegibilidad verifican forma
 del filtro y respuesta nula simulada; no prueban permisos/locks contra PostgreSQL.
 
 Baseline SHA256 de archivos versionados/no ignorados al comenzar este incremento:
-`C:\Users\samue\AppData\Local\Temp\opencode\rf20-inc5-approved-baseline.json`.
+`<RUTA_PRIVADA_LOCAL>`.
 La comparación final contra ese baseline identifica exclusivamente los siete
 archivos backend listados; el contrato es el octavo archivo fuera de ese repo.
 Incrementos 1–4 ya estaban sin commit y se preservan fuera del delta descrito.
