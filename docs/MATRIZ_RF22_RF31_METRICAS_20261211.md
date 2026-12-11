@@ -1,5 +1,11 @@
 # RF22 / RF31 — cotejo y QA canónica acotada
 
+> **Precedencia vigente (2026-12-11):** RF31 y los demás RF29–RF34 de la consola
+> individual se retiraron del alcance por autorización del propietario. Las
+> menciones a su frontera HTTP son históricas, no rutas activas ni aceptación.
+> RF22, sus servicios y fórmulas siguen intactos. AdminWeb global conserva su
+> contrato independiente. Véase `RETIRO_ADMIN_WORKSPACE_20261211.md`.
+
 > Continuación autorizada RF29/31: ver `MATRIZ_RF29_RF31_ADMIN_HTTP_20261211.md`.
 > La brecha HTTP ADMIN descrita abajo quedó implementada localmente en0d03d52,
 > con nuevas rutas `/admin/espacios...` y QA55433. No desplegada; no restringe

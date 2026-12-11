@@ -1,6 +1,4 @@
 import { Module } from '@nestjs/common';
-import { AdminEspaciosService } from './aplicacion/admin/admin-espacios.service';
-import { AdminEspaciosController } from './interfaces/http/admin-espacios.controller';
 import { AttachmentsModule } from './adjuntos/infrastructure/attachments.module';
 import { HistorialController } from './interfaces/http/historial.controller';
 import { HISTORIAL_REPOSITORY } from './dominio/puertos/historial.repository';
@@ -77,9 +75,8 @@ import { MAILER } from './dominio/puertos/mailer.port';
     PushSchedulingModule,
     CorreoModule,
   ],
-  controllers: [AdminEspaciosController, HistorialController, AuthController, PerfilController, EspaciosController, InvitacionesController, ProyectosController, TareasController, EtiquetasController, ComentariosController, DispositivosController, PreferenciasController],
+  controllers: [HistorialController, AuthController, PerfilController, EspaciosController, InvitacionesController, ProyectosController, TareasController, EtiquetasController, ComentariosController, DispositivosController, PreferenciasController],
   providers: [
-    AdminEspaciosService,
     { provide: HISTORIAL_REPOSITORY, useClass: PrismaHistorialRepository },
     PreferenciasService,
     { provide: PREFERENCIAS_REPOSITORY, useClass: PrismaPreferenciasRepository },

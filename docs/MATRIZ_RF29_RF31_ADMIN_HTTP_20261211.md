@@ -1,5 +1,13 @@
 # RF29 / RF31 — frontera HTTP administrativa por espacio
 
+> **RETIRADO DEL ALCANCE VIGENTE (2026-12-11):** el propietario aprobó retirar
+> la consola individual por espacio y conservar únicamente AdminWeb global.
+> RF29–RF34 originales quedan **RETIRADOS**, no aprobados ni renumerados.
+> Las cuatro rutas descritas abajo ya no se registran en el root de la API.
+> Este documento queda exclusivamente como historia recuperable en el padre
+> público `b65c9cd`; véase `RETIRO_ADMIN_WORKSPACE_20261211.md`.
+> `/operacion` conserva su contrato independiente, sin heredar permisos JWT móviles.
+
 ## Estado y coordinación
 
 La regla de edición del tablero impide modificar documentos de orquestación.
