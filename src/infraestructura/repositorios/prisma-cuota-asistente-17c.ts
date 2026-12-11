@@ -60,7 +60,8 @@ async function bloquear17C(tx: TransaccionCuota17C): Promise<void> {
 }
 
 export class PrismaCuotaAsistente17C implements CuotaAsistente17CPort {
-  constructor(private readonly db: BaseCuota17C) {}
+  constructor(private readonly db: BaseCuota17C, private readonly limite = 20,
+    private readonly verificarPolitica?: (tx: TransaccionCuota17C, usuarioId: string) => Promise<void>) {}
 
   async reservar(usuarioId: string): Promise<void> {
     if (typeof usuarioId !== 'string' || !usuarioId.length) throw new CuotaIndisponible17C();
@@ -69,7 +70,8 @@ export class PrismaCuotaAsistente17C implements CuotaAsistente17CPort {
       // No reintentos: un error de commit puede significar que la unidad YA se consumió.
       resultado = await this.db.$transaction(async tx => {
         await bloquear17C(tx);
-        const rows = await tx.$queryRaw<unknown>(reservaCuotaSql17C(usuarioId));
+        await this.verificarPolitica?.(tx, usuarioId);
+        const rows = await tx.$queryRaw<unknown>(reservaCuotaSql17C(usuarioId, this.limite));
         if (!Array.isArray(rows) || rows.length !== 1) throw new CuotaIndisponible17C();
         const row = rows[0] as Record<string, unknown> | null;
         if (!row || typeof row.admitida !== 'boolean' || !Number.isSafeInteger(row.retryAfterSegundos)

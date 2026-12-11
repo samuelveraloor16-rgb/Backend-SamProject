@@ -7,8 +7,8 @@ export function identidadCorreo(evento: Pick<EventoCorreo, 'claveUnica' | 'usuar
   return createHash('sha256').update(JSON.stringify(['correo', evento.claveUnica, evento.usuarioId])).digest('hex');
 }
 
-/** Helper preparado para transacciones de negocio; NO conectado aún a hooks.
- * Quien lo integre debe reutilizar evento/destinatario e instante ORIGINAL. */
+/** Comparte transacción con productores de negocio. También con flags OFF
+ * consume identidad y, solo con opt-in, persiste intención (no realiza I/O). */
 export async function registrarCorreo(tx: Prisma.TransactionClient, evento: EventoCorreo): Promise<boolean> {
   if (!evento.claveUnica || !evento.usuarioId || !evento.tareaId || !Number.isFinite(evento.ocurridoEn.getTime())
     || !['TAREA_ASIGNADA', 'TAREA_POR_VENCER', 'TAREA_VENCIDA', 'COMENTARIO', 'MENCION'].includes(evento.tipo)
@@ -16,7 +16,7 @@ export async function registrarCorreo(tx: Prisma.TransactionClient, evento: Even
   const digest = identidadCorreo(evento);
   const reserva = await tx.identidadCorreo.createMany({ data: [{ digest }], skipDuplicates: true });
   if (!reserva.count) return false;
-  const frontera = await tx.fronteraCorreo.findUnique({ where: { id: 1 } });
+  const [frontera] = await tx.$queryRaw<{ desde: Date }[]>`SELECT "desde" AT TIME ZONE 'UTC' AS desde FROM "frontera_correo" WHERE "id" = 1`;
   if (!frontera) throw new Error('Frontera correo no disponible');
   // Incluso eventos históricos/suprimidos consumen identidad sin generar envío.
   if (evento.ocurridoEn < frontera.desde) return false;
@@ -24,8 +24,14 @@ export async function registrarCorreo(tx: Prisma.TransactionClient, evento: Even
     where: { usuarioId_tipo: { usuarioId: evento.usuarioId, tipo: evento.tipo } }, select: { correo: true },
   });
   if (preferencia?.correo !== true) return false;
-  await tx.correoOutbox.create({ data: { digest, usuarioId: evento.usuarioId, tareaId: evento.tareaId,
-    comentarioId: evento.comentarioId ?? null, tipo: evento.tipo, ocurridoEn: evento.ocurridoEn } });
+  // No delegar now() ni Date a la serialización de Prisma: con sesión PG no UTC
+  // puede reinterpretar un timestamp sin offset. ISO explícito + timestamptz
+  // preserva el instante; planificación inicial usa exclusivamente reloj BD.
+  const instante = evento.ocurridoEn.toISOString();
+  await tx.$executeRaw`INSERT INTO "correo_outbox"
+    ("digest", "usuarioId", "tareaId", "comentarioId", "tipo", "ocurridoEn", "proximoIntentoEn")
+    VALUES (${digest}, ${evento.usuarioId}, ${evento.tareaId}, ${evento.comentarioId ?? null},
+      ${evento.tipo}, ${instante}::timestamptz, clock_timestamp())`;
   return true;
 }
 

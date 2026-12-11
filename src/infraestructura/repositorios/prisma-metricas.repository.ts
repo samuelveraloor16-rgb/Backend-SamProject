@@ -12,7 +12,7 @@ export class PrismaMetricasRepository implements MetricasRepository {
   async leerInstantaneaVisible(proyectoId: string, usuarioId: string, proyeccion?: 'RESUMEN_ASISTENTE') {
     try {
       return await this.prisma.$transaction(async tx => {
-        const [reloj] = await tx.$queryRaw<{ corte: Date }[]>`SELECT statement_timestamp() AS corte`;
+        const [reloj] = await tx.$queryRaw<{ corte: Date }[]>`SELECT statement_timestamp() AT TIME ZONE 'UTC' AS corte`;
         if (!reloj) throw new Error('Reloj BD no disponible');
         const calculadoEn = reloj.corte;
         const proyecto = await tx.proyecto.findFirst({
@@ -37,13 +37,15 @@ export class PrismaMetricasRepository implements MetricasRepository {
         const frontera = await tx.fronteraHistorialFinalizaciones.findUnique({ where: { id: 1 }, select: { desde: true } });
         const inicio = inicioVentanaSemanal(calculadoEn);
         // Agregación acotada a cinco grupos, sin joins a tareas actuales (borrado/movimiento).
+        // Devolver timestamp UTC sin zona, como el reloj, evita que pg/Prisma
+        // desplace los inicios de semana al decodificar timestamptz localmente.
         const grupos = await tx.$queryRaw<{ inicio: Date; finalizaciones: number }[]>`
-          SELECT (date_trunc('week', "ocurridoEn" AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') AS inicio,
+          SELECT date_trunc('week', "ocurridoEn" AT TIME ZONE 'UTC') AS inicio,
                  count(*)::integer AS finalizaciones
           FROM "eventos_finalizacion_tarea"
           WHERE "proyectoId" = ${proyecto.id}
             AND "tipo" = 'FINALIZADA' AND "contable" = true
-            AND "ocurridoEn" >= ${inicio} AND "ocurridoEn" < ${calculadoEn}
+             AND "ocurridoEn" >= ${inicio.toISOString()}::timestamptz AND "ocurridoEn" < ${calculadoEn.toISOString()}::timestamptz
           GROUP BY 1 ORDER BY 1 LIMIT 5`;
         return { proyecto: { id: proyecto.id, nombre: proyecto.nombre }, calculadoEn, contables,
           ...(resumenProyecto ? { resumenProyecto } : {}), historial: {

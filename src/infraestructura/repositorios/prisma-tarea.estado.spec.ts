@@ -202,6 +202,7 @@ describe('RF22 cambio de estado transaccional y evento (dobles, no SQL real)', (
     const respuesta = await p.repo.cambiarEstado('t', 'HECHA', 'u1');
     expect(respuesta.estado).toBe('HECHA');
     expect(respuesta.fechaFinalizacion).toEqual(new Date('2026-11-26T12:00:00.000Z'));
+    expect(p.consultas.some((c) => c.includes("clock_timestamp() AT TIME ZONE 'UTC'"))).toBe(true);
     expect(p.eventos()).toEqual([
       expect.objectContaining({
         tareaId: 't',

@@ -35,6 +35,8 @@ function preparar() {
     $queryRaw: jest.fn(async (sql: TemplateStringsArray) => {
       const texto = sql.join('?');
       consultas.push(texto);
+      if (texto.includes('clock_timestamp')) return [{ ahora: new Date() }];
+      if (texto.includes('FROM "frontera_correo"')) return [{ desde: new Date(0) }];
       if (texto.includes('FROM "proyectos"')) return [{ espacioId: 'e', archivado }];
       if (texto.includes('FROM "tareas"')) return [{ ...tarea }];
       if (texto.includes('FROM "membresias"')) return miembros.map(usuarioId => ({ usuarioId }));
@@ -51,8 +53,9 @@ function preparar() {
     },
     pushOutbox: { createMany: insertar },
     identidadAviso: { createMany: jest.fn(async () => ({ count: 1 })) },
+    identidadCorreo: { createMany: jest.fn(async () => ({ count: 1 })) },
     notificacion: { create: jest.fn(async () => ({})) },
-    preferenciaNotificacion: { findUnique: jest.fn(async (): Promise<{ inApp: boolean; push: boolean } | null> => null) },
+    preferenciaNotificacion: { findUnique: jest.fn(async (): Promise<{ inApp: boolean; push: boolean; correo?: boolean } | null> => null) },
     tareaEtiqueta: { createMany: jest.fn(), deleteMany: jest.fn() },
   };
   const db = {
@@ -82,6 +85,20 @@ function preparar() {
 describe('RF20 asignaciones: negocio y outbox en la misma transacción', () => {
   afterEach(() => jest.restoreAllMocks());
   const datos = { titulo: 'Privado', prioridad: 'MEDIA' as const, proyectoId: 'p', etiquetasIds: [], responsableId: 'nuevo' };
+  it('correo opt-in comparte evento/transacción, flags externos no generan I/O', async () => {
+    const p = preparar(); p.tx.preferenciaNotificacion.findUnique.mockResolvedValue({ inApp: false, push: false, correo: true });
+    await p.repo.crear(datos, 'autor');
+    expect(p.tx.$executeRaw.mock.calls.some(call => call[0].join('?').includes('INSERT INTO "correo_outbox"'))).toBe(true);
+    expect(p.tx.notificacion.create).toHaveBeenCalledTimes(1);
+    expect(p.tx.identidadCorreo.createMany).toHaveBeenCalledTimes(1);
+    expect(p.eventos()).toHaveLength(0); expect(p.proveedor).not.toHaveBeenCalled();
+  });
+  it('fallo de persistencia correo revierte negocio e interno (doble TX)', async () => {
+    const p = preparar(); p.tx.preferenciaNotificacion.findUnique.mockResolvedValue({ inApp: false, push: false, correo: true });
+    p.tx.$executeRaw.mockImplementationOnce(async () => { throw new Error('correo storage'); });
+    await expect(p.repo.actualizar('t', { responsableId: 'nuevo' }, 'autor')).rejects.toThrow('correo storage');
+    expect(p.tarea().responsableId).toBe('anterior'); expect(p.eventos()).toEqual([]);
+  });
   it('creación asignada encola solo al nuevo responsable con clave no nullable', async () => {
     const p = preparar();
     await p.repo.crear(datos, 'autor');

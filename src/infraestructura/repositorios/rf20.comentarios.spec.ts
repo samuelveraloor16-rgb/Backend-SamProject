@@ -21,6 +21,7 @@ function preparar() {
     $queryRaw: jest.fn(async (sql: TemplateStringsArray, ...args: unknown[]) => {
       const texto = sql.join('?'); consultas.push(texto);
       if (texto.includes('clock_timestamp')) return [{ ahora: new Date() }];
+      if (texto.includes('FROM "frontera_correo"')) return [{ desde: new Date(0) }];
       if (texto.includes('FROM "proyectos"')) return [{ espacioId, archivado: false }];
       if (texto.includes('FROM "tareas"')) return [{ proyectoId: 'p', responsableId }];
       if (texto.includes('FROM "membresias"')) return miembros.has(args[1] as string) ? [{ usuarioId: args[1] }] : [];
@@ -29,7 +30,7 @@ function preparar() {
     $executeRaw: jest.fn(async () => 1),
     comentario: {
       create: jest.fn(async ({ data }: any) => {
-        comentario = { ...data, id: 'c', autor: { id: 'autor', nombre: 'Autor' }, menciones: data.menciones.create.map((m: any) => ({ usuario: { id: m.usuarioId, nombre: m.usuarioId } })) };
+        comentario = { ...data, id: 'c', creadoEn: new Date(), autor: { id: 'autor', nombre: 'Autor' }, menciones: data.menciones.create.map((m: any) => ({ usuario: { id: m.usuarioId, nombre: m.usuarioId } })) };
         return comentario;
       }),
       findUnique: jest.fn(async () => comentario),
@@ -44,7 +45,8 @@ function preparar() {
       identidades.add(data[0]!.digest); return { count: 1 };
     }) },
     notificacion: { findFirst: jest.fn(async () => null), create: jest.fn(async ({ data }: { data: unknown }) => { avisos.push(data); return data; }) },
-    preferenciaNotificacion: { findUnique: jest.fn(async () => null) },
+    preferenciaNotificacion: { findUnique: jest.fn(async (): Promise<{ correo: boolean; push: boolean } | null> => null) },
+    identidadCorreo: { createMany: jest.fn(async () => ({ count: 1 })) },
     pushOutbox: { createMany: jest.fn(async ({ data, skipDuplicates }: { data: NuevoPush[]; skipDuplicates: boolean }) => {
       expect(dentro).toBe(true); expect(skipDuplicates).toBe(true); expect(proveedor).not.toHaveBeenCalled();
       if (fallo === 'outbox') throw new Error('outbox');
@@ -75,6 +77,12 @@ describe('RF20 comentarios: unión durable sin autoaviso ni replay de efectos', 
   afterAll(() => { delete process.env.COMENTARIOS_HMAC_CLAVES; delete process.env.COMENTARIOS_HMAC_CLAVE_ACTIVA; });
   afterEach(() => jest.restoreAllMocks());
   const veinte = Array.from({ length: 20 }, (_, i) => `u${i}`);
+  it('correo opt-in con precedencia MENCION y mismo instante original, no payload privado', async () => {
+    const p = preparar(); p.tx.preferenciaNotificacion.findUnique.mockResolvedValue({ correo: true, push: false });
+    await p.repo.crear('t', 'autor', 'privado', 'k', ['responsable']);
+    expect(p.tx.$executeRaw.mock.calls.some(call => (call as unknown as unknown[]).includes('MENCION'))).toBe(true);
+    expect(p.eventos()).toEqual([]); expect(p.avisos()).toHaveLength(1);
+  });
   it('20 mencionados + responsable adicional = 21 destinatarios; claves únicas y sin contenido privado', async () => {
     const p = preparar(); await p.repo.crear('t', 'autor', 'privado', 'k', veinte);
     expect(p.eventos()).toHaveLength(21);

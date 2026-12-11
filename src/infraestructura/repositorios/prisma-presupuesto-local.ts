@@ -4,7 +4,8 @@ import { CuotaAgotada17C, CuotaIndisponible17C, type CuotaAsistente17CPort } fro
 import { validarLimitesLocal, type LimitesConsumoLocal } from '../../aplicacion/asistente/politica-local-consumo';
 import { lockCuota17C, reservaCuotaSql17C, type BaseCuota17C, type TransaccionCuota17C } from './prisma-cuota-asistente-17c';
 import type { LimitesCuentaGroq } from '../ia/config-groq';
-import { disponibilidadGroqLocal } from './disponibilidad-groq-local';
+import { disponibilidadGroqLocal, motivosCuentaGroq } from './disponibilidad-groq-local';
+import { diagnosticoDisponibilidadAsistente } from '../../aplicacion/asistente/diagnostico-disponibilidad';
 
 const opciones = { maxWait: 1000, timeout: 3000, isolationLevel: 'ReadCommitted' } as const;
 async function bloquear(tx: TransaccionCuota17C) {
@@ -285,20 +286,35 @@ export class PrismaPresupuestoLocal implements CuotaAsistente17CPort {
           Math.floor((this.limites.tokensUsuarioDia-Number(r.usuario))/minima),
           Math.floor((this.limites.tokensGlobalDia-Number(r.global))/minima)));
         let estado = { proveedorActivo: false, invocacionDisponible: false, motivo: 'PROVEEDOR_OFF' };
-        if (this.preparacion?.porLlamada && this.preparacion.egresoDisponible?.() === true) {
+        let motivosCuenta: string[] = [];
+        const egreso = this.preparacion?.porLlamada === true && this.preparacion.egresoDisponible?.() === true;
+        if (egreso) {
           const segundos = await cuarentena(tx);
-          const rates = await tx.$queryRaw<Array<{ minuto:number; dia:number; tokensMinuto:bigint; tokensDia:bigint; activas:number; inciertas:number }>>(Prisma.sql`
+          const rates = await tx.$queryRaw<Array<{ minuto:number; dia:number; tokensMinuto:bigint; tokensDia:bigint; activas:number; inciertas:number;
+            cuarentenas:number; retryAfter:number; restriccionesSinPlazo:number }>>(Prisma.sql`
             SELECT count(*) FILTER (WHERE "creadaEn">${v.instante}::timestamptz-interval '75 seconds')::int AS minuto,
               count(*) FILTER (WHERE "creadaEn">${v.instante}::timestamptz-interval '24 hours 15 seconds')::int AS dia,
               COALESCE(sum(tokens) FILTER (WHERE "creadaEn">${v.instante}::timestamptz-interval '75 seconds'),0)::bigint AS "tokensMinuto",
               COALESCE(sum(tokens) FILTER (WHERE "creadaEn">${v.instante}::timestamptz-interval '24 hours 15 seconds'),0)::bigint AS "tokensDia",
               count(*) FILTER (WHERE estado='RESERVADA' AND "creadaEn">${v.instante}::timestamptz-interval '15 seconds')::int AS activas,
-              count(*) FILTER (WHERE ((estado='INCIERTA' OR (estado='RESERVADA' AND "creadaEn"<=${v.instante}::timestamptz-interval '15 seconds')) AND ${inciertaEn(v.instante, segundos)}) OR "noAdmitirAntes">${v.instante}::timestamptz)::int AS inciertas FROM asistente_reservas_local`);
+              count(*) FILTER (WHERE ((estado='INCIERTA' OR (estado='RESERVADA' AND "creadaEn"<=${v.instante}::timestamptz-interval '15 seconds')) AND ${inciertaEn(v.instante, segundos)}) OR "noAdmitirAntes">${v.instante}::timestamptz)::int AS inciertas,
+              count(*) FILTER (WHERE (estado='INCIERTA' OR (estado='RESERVADA' AND "creadaEn"<=${v.instante}::timestamptz-interval '15 seconds')) AND ${inciertaEn(v.instante, segundos)})::int AS cuarentenas,
+              count(*) FILTER (WHERE isfinite("noAdmitirAntes") AND "noAdmitirAntes">${v.instante}::timestamptz)::int AS "retryAfter",
+              count(*) FILTER (WHERE NOT isfinite("noAdmitirAntes") AND "noAdmitirAntes">${v.instante}::timestamptz)::int AS "restriccionesSinPlazo"
+              FROM asistente_reservas_local`);
           if (rates.length !== 1) throw new CuotaIndisponible17C();
           estado = disponibilidadGroqLocal(true, restantes, minima, this.preparacion.cuentaGroq, rates[0]!);
+          motivosCuenta = motivosCuentaGroq(minima, this.preparacion.cuentaGroq, rates[0]!);
         }
         return { version: this.preparacion?.porLlamada ? 'groq-por-llamada-v2' : 'local-freemium-v1', unidad: 'tokens_proveedor', diaUTC: v.dia, refillEn: v.refill,
-            ...estado, politicaComercialRatificada: false, consultas: { limite: this.limites.consultasDia,
+             ...estado,
+             ...(this.preparacion?.porLlamada ? { disponibilidad: diagnosticoDisponibilidadAsistente({
+               limiteConsultas: this.limites.consultasDia, consumidas: r.consultas,
+               tokensUsuario: Number(r.usuario), limiteUsuario: this.limites.tokensUsuarioDia,
+               tokensGlobal: Number(r.global), limiteGlobal: this.limites.tokensGlobalDia,
+               reserva: minima, egreso, motivosCuenta,
+             }) } : {}),
+             politicaComercialRatificada: false, consultas: { limite: this.limites.consultasDia,
             consumidas: r.consultas, saldoEfectivo: restantes },
           tokens: { limiteUsuarioDia: this.limites.tokensUsuarioDia, cargadosOReservados: Number(r.usuario),
             realesConfirmados: Number(r.confirmados), totalReal: r.inciertas > 0 ? null : Number(r.confirmados), incertidumbre: r.inciertas > 0,

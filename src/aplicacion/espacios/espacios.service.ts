@@ -38,6 +38,7 @@ import {
   ActualizarRolDto,
 } from '../dtos/espacio-dtos';
 import type { CalendarioQueryDto } from '../dtos/tarea-dtos';
+import { INVITACION_TTL_MS } from '../../dominio/invitaciones/resolucion-invitacion';
 
 export interface EspacioPublico {
   id: string;
@@ -65,7 +66,6 @@ export function aEspacioPublico(
   };
 }
 
-const INVITE_TTL_DIAS = 7; // Contrato RF-06: la invitación caduca a los 7 días.
 
 @Injectable()
 export class EspaciosService {
@@ -172,7 +172,7 @@ export class EspaciosService {
     return aEspacioPublico(espacio, membresia.rol, totalMiembros);
   }
 
-  // RF-06: invitar por correo. Solo ADMINISTRADOR. El token plano solo viaja en el correo.
+  // RF-06: invitación interna por correo registrado. Nunca envía SMTP ni publica token.
   async invitar(
     espacioId: string,
     usuarioId: string,
@@ -187,17 +187,9 @@ export class EspaciosService {
       throw new NotFoundException('Espacio no encontrado');
     }
 
-    const existente = await this.espacios.buscarUsuarioPorEmail(email);
-    if (existente) {
-      const yaMiembro = await this.espacios.obtenerMembresia(espacioId, existente.id);
-      if (yaMiembro) {
-        throw new ConflictException('El usuario ya es miembro del espacio');
-      }
-    }
-
     const tokenPlano = randomBytes(32).toString('hex');
     const tokenHash = sha256Hex(tokenPlano); // NUNCA se persiste el token plano
-    const expiraEn = new Date(Date.now() + INVITE_TTL_DIAS * 24 * 60 * 60 * 1000);
+    const expiraEn = new Date(Date.now() + INVITACION_TTL_MS);
     const invitacion = await this.espacios.crearInvitacion({
       tokenHash,
       email,
@@ -207,26 +199,13 @@ export class EspaciosService {
       expiraEn,
     });
 
-    const inviteUrl = (this.config.get<string>('INVITE_URL') ?? 'samproject://invitar').replace(/\/+$/, '');
-    const enlace = `${inviteUrl}?token=${tokenPlano}`;
-    const enviado = await this.mailer.enviar({
-      para: email,
-      asunto: `SamProject - Te invitaron al espacio "${espacio.nombre}"`,
-      html: [
-        `<p>Hola:</p>`,
-        `<p>Te han invitado al espacio <strong>${espacio.nombre}</strong> en SamProject.</p>`,
-        `<p>Abre este enlace para aceptar la invitación (válido ${INVITE_TTL_DIAS} días):</p>`,
-        `<p><a href="${enlace}">${enlace}</a></p>`,
-        `<p>Si no esperabas esta invitación, ignora este correo.</p>`,
-      ].join(''),
-      texto: `Te invitaron al espacio "${espacio.nombre}". Acepta con: ${enlace} (válido ${INVITE_TTL_DIAS} días)`,
-    });
-    if (!enviado) {
-      // Falla controlada: la invitación existe; puede reenviarse repitiendo el POST.
-      this.logger.warn(`No se pudo enviar el correo de invitación ${invitacion.id} a ${email}`);
-    }
     // El token NUNCA se devuelve en la respuesta.
     return { id: invitacion.id, email: invitacion.email, rol: invitacion.rol, expiraEn: invitacion.expiraEn };
+  }
+
+  async listarInvitacionesPendientes(usuarioId: string, tipo: 'RECIBIDAS'|'ENVIADAS', paginacion: PaginacionDto) {
+    const r = await this.espacios.listarInvitacionesPendientes(usuarioId, tipo, paginacion.page, paginacion.pageSize);
+    return envelope(r.datos, r.total, paginacion.page, paginacion.pageSize);
   }
 
   // RF-06: aceptar invitación. El :token es el del enlace del correo. Un solo uso.
@@ -259,6 +238,8 @@ export class EspaciosService {
   private async resolverInvitacion(selector: SelectorInvitacion, usuarioId: string, resolucion: ResolucionInvitacion) {
     const resultado = await this.espacios.resolverInvitacion({ selector, usuarioId, resolucion });
     if ('error' in resultado) {
+      if (selector.id !== undefined && ['INVALIDA','OTRO_CORREO','ESPACIO_NO_ENCONTRADO'].includes(resultado.error))
+        throw new NotFoundException('Invitación no encontrada o no disponible');
       switch (resultado.error) {
         case 'INVALIDA': throw new BadRequestException('La invitación es inválida o ha caducado');
         case 'OTRO_CORREO': throw new ForbiddenException('La invitación pertenece a otro correo');
@@ -271,31 +252,19 @@ export class EspaciosService {
     return resultado;
   }
 
-  // RF-07: quitar miembro. Solo ADMINISTRADOR. No se puede quitar al último ADMIN ni de un espacio personal.
+  async listarMiembros(espacioId: string, usuarioId: string, paginacion: PaginacionDto) {
+    const r = await this.espacios.listarMiembros(espacioId, usuarioId, paginacion.page, paginacion.pageSize);
+    const pagina = envelope(r.datos, r.total, paginacion.page, paginacion.pageSize);
+    return { ...pagina, meta: { ...pagina.meta, totalAdministradores: r.totalAdministradores } };
+  }
+
+  // RF-07: autoridad/objetivo/último administrador se resuelven atómicamente.
   async quitarMiembro(
     espacioId: string,
     usuarioId: string,
     objetivoUsuarioId: string,
   ): Promise<void> {
-    await asegurarAdministrador(this.espacios, espacioId, usuarioId);
-    const espacio = await this.espacios.buscarPorId(espacioId);
-    if (!espacio) {
-      throw new NotFoundException('Espacio no encontrado');
-    }
-    if (espacio.esPersonal) {
-      throw new BadRequestException('No se pueden quitar miembros de un espacio personal');
-    }
-    const objetivo = await this.espacios.obtenerMembresia(espacioId, objetivoUsuarioId);
-    if (!objetivo) {
-      throw new NotFoundException('Miembro no encontrado');
-    }
-    if (objetivo.rol === 'ADMINISTRADOR') {
-      const admins = await this.espacios.contarAdministradores(espacioId);
-      if (admins <= 1) {
-        throw new BadRequestException('Debe quedar al menos un administrador en el espacio');
-      }
-    }
-    await this.espacios.eliminarMembresia(espacioId, objetivoUsuarioId);
+    await this.espacios.gestionarMembresia({ espacioId, actorId: usuarioId, objetivoId: objetivoUsuarioId, accion: 'QUITAR' });
   }
 
   // RF-07: cambiar rol. Solo ADMINISTRADOR. No se puede degradar al último ADMIN.
@@ -305,49 +274,15 @@ export class EspaciosService {
     objetivoUsuarioId: string,
     dto: ActualizarRolDto,
   ): Promise<{ usuarioId: string; espacioId: string; rol: RolEspacio }> {
-    await asegurarAdministrador(this.espacios, espacioId, usuarioId);
-    const objetivo = await this.espacios.obtenerMembresia(espacioId, objetivoUsuarioId);
-    if (!objetivo) {
-      throw new NotFoundException('Miembro no encontrado');
-    }
-    if (dto.rol === 'MIEMBRO' && objetivo.rol === 'ADMINISTRADOR') {
-      const admins = await this.espacios.contarAdministradores(espacioId);
-      if (admins <= 1) {
-        throw new BadRequestException('Debe quedar al menos un administrador en el espacio');
-      }
-    }
-    const actualizada = await this.espacios.actualizarRolMembresia(
-      espacioId,
-      objetivoUsuarioId,
-      dto.rol,
-    );
+    const actualizada = await this.espacios.gestionarMembresia({ espacioId, actorId: usuarioId, objetivoId: objetivoUsuarioId, accion: 'ROL', rol: dto.rol });
     if (!actualizada) {
       throw new NotFoundException('Miembro no encontrado');
     }
     return { usuarioId: objetivoUsuarioId, espacioId, rol: actualizada.rol };
   }
 
-  // Salir del espacio. Miembro. 400 si es personal, o si es el único ADMIN y quedan otros miembros.
+  // Salir del espacio. Último administrador: 409 incluso si está solo.
   async salir(espacioId: string, usuarioId: string): Promise<void> {
-    const membresia = await asegurarMiembro(this.espacios, espacioId, usuarioId);
-    const espacio = await this.espacios.buscarPorId(espacioId);
-    if (!espacio) {
-      throw new NotFoundException('Espacio no encontrado');
-    }
-    if (espacio.esPersonal) {
-      throw new BadRequestException('No puedes salir de un espacio personal');
-    }
-    if (membresia.rol === 'ADMINISTRADOR') {
-      const [admins, miembros] = await Promise.all([
-        this.espacios.contarAdministradores(espacioId),
-        this.espacios.contarMiembros(espacioId),
-      ]);
-      if (admins === 1 && miembros > 1) {
-        throw new BadRequestException(
-          'Debe quedar al menos un administrador en el espacio. Transfiere el rol antes de salir.',
-        );
-      }
-    }
-    await this.espacios.eliminarMembresia(espacioId, usuarioId);
+    await this.espacios.gestionarMembresia({ espacioId, actorId: usuarioId, objetivoId: usuarioId, accion: 'SALIR' });
   }
 }

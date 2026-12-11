@@ -58,6 +58,15 @@ describe('RF22 repositorio y servicio (dobles, no SQL ni concurrencia real)', ()
     expect(findMany).toHaveBeenCalledTimes(1);
   });
 
+  it('normaliza reloj UTC y parametriza límites ISO sin conversión local del adaptador', async () => {
+    await service.obtener('p1', 'miembro');
+    const calls = (db.$queryRaw as jest.Mock).mock.calls;
+    expect(calls[0]![0].join('?')).toBe("SELECT statement_timestamp() AT TIME ZONE 'UTC' AS corte");
+    expect(calls[1]![0].join('?')).toContain('::timestamptz');
+    expect(calls[1]!.slice(2).every((value: unknown) => typeof value === 'string')).toBe(true);
+    expect(calls[1]).toContain(ahora.toISOString());
+  });
+
   it('vacío, corte backend y selección única dentro de transacción', async () => {
     expect(await service.obtener('p1', 'miembro')).toEqual({ proyectoId: 'p1', calculadoEn: ahora, ...calcularProgreso([], ahora), trabajoPendiente: 0, ritmo: { disponible: false, motivo: 'COBERTURA_NO_ACREDITADA' } });
     expect(transaction).toHaveBeenCalledTimes(1);

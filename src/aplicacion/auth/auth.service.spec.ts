@@ -168,6 +168,13 @@ describe('AuthService', () => {
       const resp = await service.recuperar({ email: 'ana@example.com' });
       expect(resp.mensaje).toContain('Si el correo existe');
     });
+    it('mantiene la misma respuesta si el puerto SMTP rechaza en vez de devolver false', async () => {
+      usuarios.buscarPorEmail.mockResolvedValue(null);
+      const ausente = await service.recuperar({ email: 'nadie@example.invalid' });
+      usuarios.buscarPorEmail.mockResolvedValue(crearUsuario());
+      mailer.enviar.mockRejectedValue(new Error('DETALLE_PROVEEDOR_NO_PUBLICAR'));
+      expect(await service.recuperar({ email: 'ana@example.com' })).toEqual(ausente);
+    });
   });
 
   describe('restablecer (RF-03)', () => {

@@ -119,7 +119,9 @@ export class AuthService {
 
     const frontendUrl = (this.config.get<string>('FRONTEND_URL') ?? 'samproject://reset').replace(/\/+$/, '');
     const enlace = `${frontendUrl}?token=${tokenPlano}`;
-    const enviado = await this.mailer.enviar({
+    let enviado = false;
+    try {
+      enviado = await this.mailer.enviar({
       para: usuario.email,
       asunto: 'SamProject - Recupera tu contraseña',
       html: [
@@ -129,10 +131,14 @@ export class AuthService {
         `<p>Si no solicitaste este cambio, ignora este correo.</p>`,
       ].join(''),
       texto: `Para restablecer tu contraseña abre: ${enlace} (válido ${ttlMinutos} minutos)`,
-    });
+      });
+    } catch {
+      // El puerto puede rechazar además de devolver false: nunca revelar
+      // existencia de cuenta ni errores/credenciales del proveedor por ese fallo.
+    }
     if (!enviado) {
       // Falla controlada: no se rompe la respuesta ni se revela si el correo existe.
-      this.logger.warn(`No se pudo enviar el correo de recuperación a usuario ${usuario.id}`);
+      this.logger.warn('No se pudo confirmar el envío del correo de recuperación');
     }
     return respuestaGenerica;
   }

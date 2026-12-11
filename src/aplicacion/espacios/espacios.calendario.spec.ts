@@ -73,10 +73,11 @@ describe('EspaciosService.calendario (RF-18)', () => {
       contarAdministradores: jest.fn(),
       buscarUsuarioPorEmail: jest.fn(),
       crearInvitacion: jest.fn(),
+      listarInvitacionesPendientes: jest.fn(),
       buscarInvitacionPorTokenHash: jest.fn(),
       resolverInvitacion: jest.fn(),
-      actualizarRolMembresia: jest.fn(),
-      eliminarMembresia: jest.fn(),
+      listarMiembros: jest.fn(),
+      gestionarMembresia: jest.fn(),
     };
     tareas = {
       listarCalendario: jest.fn().mockResolvedValue([]),

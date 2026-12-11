@@ -24,14 +24,17 @@ describe('RF22 lector semanal con dobles (NO acredita ejecución SQL ni concurre
       if (texto.includes('statement_timestamp')) return [{ corte }];
       // Verificación textual del SQL parametrizado y emulación, NO prueba SQL real.
       expect(texto).toContain('"tipo" = \'FINALIZADA\' AND "contable" = true');
-      expect(texto).toContain('"ocurridoEn" >= ? AND "ocurridoEn" < ?');
+      expect(texto).toContain('"ocurridoEn" >= ?::timestamptz AND "ocurridoEn" < ?::timestamptz');
       expect(texto).toContain("AT TIME ZONE 'UTC'");
+      // Timestamp UTC sin zona al salir, igual que el reloj: evita desplazamiento
+      // local del adaptador pg/Prisma al decodificar timestamptz en este entorno.
+      expect(texto).toContain('SELECT date_trunc(\'week\', "ocurridoEn" AT TIME ZONE \'UTC\') AS inicio');
       expect(texto).toContain('GROUP BY 1 ORDER BY 1 LIMIT 5');
       expect(texto).not.toMatch(/JOIN|tareaId/);
-      expect(values).toEqual(['p1', new Date('2026-11-02T00:00:00Z'), corte]);
+      expect(values).toEqual(['p1', '2026-11-02T00:00:00.000Z', corte.toISOString()]);
       const grupos = new Map<number, number>();
       for (const e of eventos) {
-        if (e.proyectoId !== values[0] || e.tipo !== 'FINALIZADA' || !e.contable || e.ocurridoEn < (values[1] as Date) || e.ocurridoEn >= corte) continue;
+        if (e.proyectoId !== values[0] || e.tipo !== 'FINALIZADA' || !e.contable || e.ocurridoEn < new Date(values[1] as string) || e.ocurridoEn >= corte) continue;
         const semana = lunesUtc(e.ocurridoEn).getTime();
         grupos.set(semana, (grupos.get(semana) ?? 0) + 1);
       }

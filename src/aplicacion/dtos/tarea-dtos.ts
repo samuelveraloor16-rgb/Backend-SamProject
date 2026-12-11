@@ -166,6 +166,12 @@ export class CrearSubtareaDto {
   @ValidateIf((o) => o.responsableId !== null)
   @IsString()
   responsableId?: string | null;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  etiquetas?: string[];
 }
 
 export class CambiarEstadoDto {

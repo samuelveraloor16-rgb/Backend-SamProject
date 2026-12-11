@@ -3,6 +3,7 @@ import { obtenerMedidorGroqLocal } from '../../../infraestructura/ia/tokenizer-g
 import { prepararModuloGroqInterno } from './asistente-groq-interno.module';
 import { VERSION_AVISO_GROQ } from './aviso-groq';
 import { resolve } from 'node:path';
+import { readFileSync, existsSync } from 'node:fs';
 
 const requisitos=['SAM_GROQ_DATOS_REALES_APROBADOS','SAM_GROQ_MEDICION_CONSERVADORA_APROBADA','SAM_GROQ_PREFLIGHT_APROBADO'];
 /** Punto futuro de import servidor, NO llamado por AppModule. Registro y egreso
@@ -20,12 +21,24 @@ export function prepararRegistroGroqPrivado(env:Readonly<Record<string,string|un
   const config=leerConfigGroq(configEnv);if(config.provider!=='groq') throw new Error('ACTIVACION_GROQ_NO_APROBADA');
   if(config.limites.inputPorLlamada>2150 || config.limites.outputPorLlamada>500 || config.rateLimits.maxConcurrency!==1 || config.rateLimits.rpm>30 || config.rateLimits.rpd>1000 ||
     config.rateLimits.tpm>8000 || config.rateLimits.tpd>200000) throw new Error('ACTIVACION_GROQ_NO_APROBADA');
-  const medirEntradaExacta=obtenerMedidorGroqLocal(undefined,directorioBackend);
-  const exigirEgresoPrivado=()=>{
-    if(!flag('SAM_GROQ_REGISTRO_APROBADO') || !flag('SAM_GROQ_EGRESO_APROBADO') || requisitos.some(k=>!flag(k)) ||
+   const medirEntradaExacta=obtenerMedidorGroqLocal(undefined,directorioBackend);
+   // La configuración operativa NO secreta existente es reversible y se relee:
+   // cerrar en disco tiene efecto en próximas peticiones, no cambia cuotas ni custodia.
+   const archivoOperacion = resolve(directorioBackend, '.expo-go-sandbox-b679e217/mvp-groq-launch.json');
+   const fallbackAutomatico = () => {
+     if (!existsSync(archivoOperacion)) return false;
+     try {
+       const c: unknown = JSON.parse(readFileSync(archivoOperacion, 'utf8'));
+       if (!c || typeof c !== 'object' || Array.isArray(c)) return false;
+       const o = c as Record<string, unknown>;
+       return Object.keys(o).length === 3 && o.version === 'groq-lan-v1' && o.habilitado === true && o.egreso === true && flag('SAM_GROQ_EGRESO_APROBADO');
+     } catch { return false; }
+   };
+   const exigirEgresoPrivado=()=>{
+     if(!flag('SAM_GROQ_REGISTRO_APROBADO') || !fallbackAutomatico() || requisitos.some(k=>!flag(k)) ||
       env.SAM_GROQ_AVISO_VERSION!==VERSION_AVISO_GROQ) throw new Error('EGRESO_GROQ_OFF');
   };
-  return prepararModuloGroqInterno(true,{config,medirEntradaExacta,exigirEgresoPrivado,
+   return prepararModuloGroqInterno(true,{config,medirEntradaExacta,exigirEgresoPrivado,fallbackAutomatico,
     validarDestino:async prisma=>{
       // Mismo guard fijo, aplicado a la conexión REAL del módulo; no basta un flag
       // ni que otro proceso haya comprobado un DSN distinto. SQL fijo sin secretos.

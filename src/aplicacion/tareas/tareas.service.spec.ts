@@ -141,10 +141,11 @@ describe('TareasService', () => {
       contarAdministradores: jest.fn(),
       buscarUsuarioPorEmail: jest.fn(),
       crearInvitacion: jest.fn(),
+      listarInvitacionesPendientes: jest.fn(),
       buscarInvitacionPorTokenHash: jest.fn(),
       resolverInvitacion: jest.fn(),
-      actualizarRolMembresia: jest.fn(),
-      eliminarMembresia: jest.fn(),
+      listarMiembros: jest.fn(),
+      gestionarMembresia: jest.fn(),
     };
 
     const moduleRef = await Test.createTestingModule({
@@ -277,6 +278,21 @@ describe('TareasService', () => {
   });
 
   describe('crearSubtarea (RF-12)', () => {
+    it('valida y transmite etiquetas del espacio sin duplicados', async () => {
+      tareas.buscarPorId.mockResolvedValue(tarea({ id: 'padre' }));
+      etiquetas.buscarPorIdsEnEspacio.mockResolvedValue([{ id: 'et-1', nombre: 'Etiqueta', color: null, espacioId: 'esp-1', creadoEn: new Date() }]);
+      tareas.crearSubtareaAutorizada.mockResolvedValue(tarea({ tareaPadreId: 'padre' }));
+      await service.crearSubtarea('padre', 'user-1', { titulo: 'Sub', etiquetas: ['et-1', 'et-1'] });
+      expect(etiquetas.buscarPorIdsEnEspacio).toHaveBeenCalledWith('esp-1', ['et-1']);
+      expect(tareas.crearSubtareaAutorizada).toHaveBeenCalledWith(expect.objectContaining({ etiquetasIds: ['et-1'] }), 'user-1');
+    });
+
+    it('rechaza etiquetas ajenas antes de crear', async () => {
+      tareas.buscarPorId.mockResolvedValue(tarea({ id: 'padre' }));
+      await expect(service.crearSubtarea('padre', 'user-1', { titulo: 'Sub', etiquetas: ['ajena'] })).rejects.toBeInstanceOf(BadRequestException);
+      expect(tareas.crearSubtareaAutorizada).not.toHaveBeenCalled();
+    });
+
     it('400 si la tarea padre ya es una subtarea (un solo nivel)', async () => {
       tareas.buscarPorId.mockResolvedValue(tarea({ tareaPadreId: 'padre' }));
       await expect(

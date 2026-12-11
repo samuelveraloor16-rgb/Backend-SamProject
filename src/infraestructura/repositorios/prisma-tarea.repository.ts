@@ -17,6 +17,7 @@ import { conErroresTransitorios } from '../prisma/errores-transitorios';
 import { randomUUID } from 'crypto';
 import { PrismaPushOutboxRepository } from './prisma-push-outbox.repository';
 import { registrarAviso } from './prisma-inapp.repository';
+import { registrarCorreo } from '../correo/prisma-correo-outbox';
 import { registrarEventoFinalizacion } from './prisma-eventos-finalizacion';
 import { appendHistorial } from './prisma-historial-append';
 import { lockLedger, captureTaskReservations } from '../../adjuntos/infrastructure/transaction-helpers';
@@ -114,6 +115,8 @@ export class PrismaTareaRepository implements TareaRepository {
     } as const;
     await registrarAviso(tx, evento);
     await new PrismaPushOutboxRepository(this.prisma).enTransaccion(tx).encolar(evento);
+    const [{ ahora }] = await tx.$queryRaw<[{ ahora: Date }]>`SELECT clock_timestamp() AT TIME ZONE 'UTC' AS ahora`;
+    await registrarCorreo(tx, { ...evento, ocurridoEn: ahora });
   }
 
   private async conUbicacionActual<T>(tareaId: string, usuarioId: string, operacion: () => Promise<T>): Promise<T> {
@@ -158,7 +161,7 @@ export class PrismaTareaRepository implements TareaRepository {
             ],
           }
         : {}),
-      ...(filtros.vencidas ? { fechaLimite: { lt: hoy }, estado: { not: 'HECHA' } } : {}),
+      ...(filtros.vencidas ? { fechaLimite: { lt: hoy }, AND: [{ estado: { not: 'HECHA' } }] } : {}),
     };
     const filas = await this.prisma.tarea.findMany({
       where,
@@ -312,7 +315,8 @@ export class PrismaTareaRepository implements TareaRepository {
 
       let ocurridoEn: Date | null = null;
       if (efecto.tipo !== null) {
-        const reloj = await tx.$queryRaw<{ ahora: Date }[]>`SELECT clock_timestamp() AS "ahora"`;
+        // UTC explícito evita pérdida de offset en el adapter-pg instalado.
+        const reloj = await tx.$queryRaw<{ ahora: Date }[]>`SELECT clock_timestamp() AT TIME ZONE 'UTC' AS "ahora"`;
         ocurridoEn = reloj[0]!.ahora;
       }
 

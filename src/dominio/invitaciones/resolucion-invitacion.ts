@@ -1,6 +1,7 @@
 import type { ErrorResolucionInvitacion, InvitacionEntity, ResolucionInvitacion } from '../puertos/espacio.repository';
 
 export const normalizarCorreoInvitacion = (email: string): string => email.trim().toLowerCase();
+export const INVITACION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** VENCIDA es una proyección temporal; no requiere job ni escritura. */
 export function estadoInvitacion(i: InvitacionEntity, ahora: Date) {

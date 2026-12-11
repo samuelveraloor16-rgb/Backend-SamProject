@@ -1,4 +1,7 @@
 import { Module } from '@nestjs/common';
+import { AdminEspaciosService } from './aplicacion/admin/admin-espacios.service';
+import { AdminEspaciosController } from './interfaces/http/admin-espacios.controller';
+import { AttachmentsModule } from './adjuntos/infrastructure/attachments.module';
 import { HistorialController } from './interfaces/http/historial.controller';
 import { HISTORIAL_REPOSITORY } from './dominio/puertos/historial.repository';
 import { PrismaHistorialRepository } from './infraestructura/historial/prisma-historial.repository';
@@ -8,6 +11,7 @@ import { PreferenciasService } from './aplicacion/perfil/preferencias.service';
 import { PREFERENCIAS_REPOSITORY } from './dominio/puertos/preferencias.repository';
 import { PrismaPreferenciasRepository } from './infraestructura/repositorios/prisma-preferencias.repository';
 import { PushSchedulingModule } from './infraestructura/push/push-scheduling.module';
+import { CorreoModule } from './infraestructura/correo/correo.module';
 import { DispositivosService } from './aplicacion/dispositivos/dispositivos.service';
 import { DispositivosController } from './interfaces/http/dispositivos.controller';
 import { PushPersistenceModule } from './infraestructura/repositorios/push-persistence.module';
@@ -67,12 +71,15 @@ import { MAILER } from './dominio/puertos/mailer.port';
       }),
     }),
     PrismaModule,
+    AttachmentsModule,
     MetricasModule,
     PushPersistenceModule,
     PushSchedulingModule,
+    CorreoModule,
   ],
-  controllers: [HistorialController, AuthController, PerfilController, EspaciosController, InvitacionesController, ProyectosController, TareasController, EtiquetasController, ComentariosController, DispositivosController, PreferenciasController],
+  controllers: [AdminEspaciosController, HistorialController, AuthController, PerfilController, EspaciosController, InvitacionesController, ProyectosController, TareasController, EtiquetasController, ComentariosController, DispositivosController, PreferenciasController],
   providers: [
+    AdminEspaciosService,
     { provide: HISTORIAL_REPOSITORY, useClass: PrismaHistorialRepository },
     PreferenciasService,
     { provide: PREFERENCIAS_REPOSITORY, useClass: PrismaPreferenciasRepository },

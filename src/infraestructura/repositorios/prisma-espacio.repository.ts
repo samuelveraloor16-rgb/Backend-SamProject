@@ -1,6 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { decidirResolucionInvitacion, normalizarCorreoInvitacion } from '../../dominio/invitaciones/resolucion-invitacion';
+import { decidirResolucionInvitacion, normalizarCorreoInvitacion, INVITACION_TTL_MS } from '../../dominio/invitaciones/resolucion-invitacion';
 import { appendHistorial } from './prisma-historial-append';
 import type {
   EspacioRepository,
@@ -13,6 +13,9 @@ import type {
   SelectorInvitacion,
   ResolucionInvitacion,
   ResultadoResolverInvitacion,
+  InvitacionPendientePublica,
+  MiembroEspacioPublico,
+  GestionMembresia,
 } from '../../dominio/puertos/espacio.repository';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -120,13 +123,51 @@ export class PrismaEspacioRepository implements EspacioRepository {
   }
 
   async crearInvitacion(datos: DatosCrearInvitacion): Promise<InvitacionEntity> {
-    // Lectura tipada del SQL nuevo sin regenerar el cliente compartido/LAN.
+    // Mismo protocolo usuario(s) -> espacio que la resolución preparada. El lock
+    // de espacio serializa dos emisiones y el consumo, sin índices de tiempo volátiles.
     return this.prisma.$transaction(async (tx) => {
-      const creada = await tx.invitacion.create({ data: datos });
+      if (!datos.invitadoPorId) throw new ForbiddenException('Se requiere el rol de administrador del espacio');
+      const email = normalizarCorreoInvitacion(datos.email);
+      const candidatos = await tx.$queryRaw<{id:string}[]>`SELECT "id" FROM "usuarios" WHERE lower(btrim("email")) = ${email}`;
+      const ids = [...new Set([datos.invitadoPorId,...candidatos.map(u=>u.id)])].sort();
+      const usuarios = await tx.$queryRaw<{id:string;email:string}[]>`SELECT "id", "email" FROM "usuarios" WHERE "id" = ANY(${ids}) ORDER BY "id" FOR KEY SHARE`;
+      const [espacio] = await tx.$queryRaw<{id:string}[]>`SELECT "id" FROM "espacios_de_trabajo" WHERE "id" = ${datos.espacioId} FOR UPDATE`;
+      if (!espacio) throw new NotFoundException('Espacio no encontrado');
+      const [admin] = await tx.$queryRaw<{rol:RolEspacio}[]>`SELECT "rol" FROM "membresias" WHERE "espacioId" = ${espacio.id} AND "usuarioId" = ${datos.invitadoPorId} FOR SHARE`;
+      if (!admin) throw new NotFoundException('Espacio no encontrado');
+      if (admin.rol !== 'ADMINISTRADOR') throw new ForbiddenException('Se requiere el rol de administrador del espacio');
+      const receptores = usuarios.filter(u=>normalizarCorreoInvitacion(u.email)===email);
+      if (receptores.length !== 1) throw new BadRequestException('No hay un destinatario registrado disponible para ese correo');
+      if (receptores[0]!.id === datos.invitadoPorId) throw new ConflictException('No puedes invitarte a tu propio espacio');
+      const [miembro] = await tx.$queryRaw<{existe:boolean}[]>`SELECT EXISTS (SELECT 1 FROM "membresias" m JOIN "usuarios" u ON u."id" = m."usuarioId" WHERE m."espacioId" = ${espacio.id} AND lower(btrim(u."email")) = ${email}) AS existe`;
+      if (miembro?.existe) throw new ConflictException('El usuario ya es miembro del espacio');
+      // adapter-pg instalado normaliza timestamptz perdiendo su offset. Entregar
+      // timestamp UTC explícito antes de decodificarlo como Date (sin cambiar TZ).
+      const [reloj] = await tx.$queryRaw<{ahora:Date}[]>`SELECT clock_timestamp() AT TIME ZONE 'UTC' AS ahora`;
+      if (!reloj) throw new Error('Reloj de invitación no disponible');
+      const [pendiente] = await tx.$queryRaw<{id:string}[]>`SELECT "id" FROM "invitaciones" WHERE "espacioId" = ${espacio.id} AND lower(btrim("email")) = ${email} AND "resultado" = 'PENDIENTE' AND "aceptadaEn" IS NULL AND "resueltaEn" IS NULL AND "resueltoPorUsuarioId" IS NULL AND "expiraEn" > ${reloj.ahora} LIMIT 1`;
+      if (pendiente) throw new ConflictException('Ya existe una invitación pendiente para ese correo en el espacio');
+      const creada = await tx.invitacion.create({ data: {...datos,email,expiraEn:new Date(reloj.ahora.getTime()+INVITACION_TTL_MS)} });
       const [i] = await tx.$queryRaw<InvitacionEntity[]>`SELECT * FROM "invitaciones" WHERE "id" = ${creada.id}`;
       if (!i) throw new Error('Invitación creada no encontrada');
       return i;
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+  }
+
+  async listarInvitacionesPendientes(usuarioId:string, tipo:'RECIBIDAS'|'ENVIADAS', page:number, pageSize:number):Promise<{datos:InvitacionPendientePublica[];total:number}> {
+    return this.prisma.$transaction(async tx=>{
+      const [usuario] = await tx.$queryRaw<{email:string}[]>`SELECT "email" FROM "usuarios" WHERE "id" = ${usuarioId} FOR KEY SHARE`;
+      if (!usuario) throw new NotFoundException('Usuario no encontrado');
+      const [reloj] = await tx.$queryRaw<{ahora:Date}[]>`SELECT clock_timestamp() AT TIME ZONE 'UTC' AS ahora`;
+      if (!reloj) throw new Error('Reloj de listado no disponible');
+      const alcance = tipo==='RECIBIDAS'
+        ? Prisma.sql`lower(btrim(i."email")) = ${normalizarCorreoInvitacion(usuario.email)}`
+        : Prisma.sql`i."invitadoPorId" = ${usuarioId} AND EXISTS (SELECT 1 FROM "membresias" m WHERE m."espacioId" = i."espacioId" AND m."usuarioId" = ${usuarioId} AND m."rol" = 'ADMINISTRADOR')`;
+      const filtro = Prisma.sql`${alcance} AND i."resultado" = 'PENDIENTE' AND i."aceptadaEn" IS NULL AND i."resueltaEn" IS NULL AND i."resueltoPorUsuarioId" IS NULL AND i."expiraEn" > ${reloj.ahora}`;
+      const [conteo] = await tx.$queryRaw<{total:number}[]>(Prisma.sql`SELECT count(*)::int total FROM "invitaciones" i JOIN "espacios_de_trabajo" e ON e."id" = i."espacioId" WHERE ${filtro}`);
+      const filas = await tx.$queryRaw<Array<{id:string;email:string;rol:RolEspacio;espacioId:string;espacioNombre:string;expiraEn:Date;creadoEn:Date}>>(Prisma.sql`SELECT i."id",i."email",i."rol",e."id" AS "espacioId",e."nombre" AS "espacioNombre",i."expiraEn",i."creadoEn" FROM "invitaciones" i JOIN "espacios_de_trabajo" e ON e."id" = i."espacioId" WHERE ${filtro} ORDER BY i."creadoEn" DESC,i."id" ASC LIMIT ${pageSize} OFFSET ${(page-1)*pageSize}`);
+      return {total:conteo?.total??0,datos:filas.map(i=>({id:i.id,email:i.email,rol:i.rol,estado:'PENDIENTE' as const,espacio:{id:i.espacioId,nombre:i.espacioNombre},expiraEn:i.expiraEn,creadoEn:i.creadoEn}))};
+    },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
   }
 
   async buscarInvitacionPorTokenHash(tokenHash: string): Promise<InvitacionEntity | null> {
@@ -147,7 +188,7 @@ export class PrismaEspacioRepository implements EspacioRepository {
           SELECT "id", "email" FROM "usuarios" WHERE "id" = ${datos.usuarioId} FOR UPDATE`;
         if (!usuario) return { error: 'USUARIO_NO_ENCONTRADO' };
         const filtro = datos.selector.id !== undefined
-          ? Prisma.sql`"id" = ${datos.selector.id}`
+          ? Prisma.sql`"id" = ${datos.selector.id} AND lower(btrim("email")) = ${normalizarCorreoInvitacion(usuario.email)}`
           : Prisma.sql`"tokenHash" = ${datos.selector.tokenHash}`;
         const [referencia] = await tx.$queryRaw<{ espacioId: string }[]>`
           SELECT "espacioId" FROM "invitaciones" WHERE ${filtro}`;
@@ -159,7 +200,7 @@ export class PrismaEspacioRepository implements EspacioRepository {
         const [i] = await tx.$queryRaw<InvitacionEntity[]>`SELECT * FROM "invitaciones" WHERE ${filtro} FOR UPDATE`;
         if (!i || i.espacioId !== espacio.id) return { error: 'INVALIDA' };
         // Tiempo real después de adquirir locks: no aceptar por hora anterior a la espera.
-        const [reloj] = await tx.$queryRaw<{ ahora: Date }[]>`SELECT clock_timestamp() AS ahora`;
+        const [reloj] = await tx.$queryRaw<{ ahora: Date }[]>`SELECT clock_timestamp() AT TIME ZONE 'UTC' AS ahora`;
         if (!reloj) throw new Error('Reloj de resolución no disponible');
         const decision = decidirResolucionInvitacion(i, usuario, datos.resolucion, reloj.ahora);
         if (decision !== 'CONSUMIR' && decision !== 'REPETIR') return { error: decision };
@@ -196,7 +237,7 @@ export class PrismaEspacioRepository implements EspacioRepository {
           UPDATE "invitaciones"
           SET "resultado" = CAST(${datos.resolucion} AS "ResultadoInvitacion"),
               "resueltoPorUsuarioId" = ${usuario.id}, "resueltaEn" = ${reloj.ahora},
-              "aceptadaEn" = CASE WHEN ${datos.resolucion} = 'ACEPTADA' THEN ${reloj.ahora} ELSE NULL END
+              "aceptadaEn" = CASE WHEN ${datos.resolucion} = 'ACEPTADA' THEN CAST(${reloj.ahora} AS timestamp(3)) ELSE NULL END
           WHERE "id" = ${i.id} AND "resultado" = 'PENDIENTE' AND "aceptadaEn" IS NULL
             AND "resueltoPorUsuarioId" IS NULL AND "resueltaEn" IS NULL AND "expiraEn" > ${reloj.ahora}`;
         if (consumidas !== 1) return { error: 'CONFLICTO' };
@@ -212,26 +253,58 @@ export class PrismaEspacioRepository implements EspacioRepository {
     }
   }
 
-  async actualizarRolMembresia(
-    espacioId: string,
-    usuarioId: string,
-    rol: RolEspacio,
-  ): Promise<MembresiaEntity | null> {
-    const existente = await this.prisma.membresia.findUnique({
-      where: { usuarioId_espacioId: { usuarioId, espacioId } },
-    });
-    if (!existente) return null;
-    const m = await this.prisma.membresia.update({
-      where: { usuarioId_espacioId: { usuarioId, espacioId } },
-      data: { rol },
-    });
-    return aMembresia(m);
+  async listarMiembros(espacioId: string, actorId: string, page: number, pageSize: number): Promise<{ datos: MiembroEspacioPublico[]; total: number; totalAdministradores: number }> {
+    return this.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "usuarios" WHERE "id" = ${actorId} FOR KEY SHARE`;
+      const [espacio] = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "espacios_de_trabajo" WHERE "id" = ${espacioId} FOR SHARE`;
+      if (!espacio) throw new NotFoundException('Espacio no encontrado');
+      // Una sola sentencia: autorización, conteos SIN paginar y página comparten
+      // snapshot SQL, incluso si la página queda vacía. El lock de espacio sigue
+      // serializando esta lectura con las mutaciones RF07/invitaciones.
+      const [fila] = await tx.$queryRaw<Array<{ autorizado: boolean; datos: MiembroEspacioPublico[]; total: number; totalAdministradores: number }>>`
+        WITH autorizacion AS MATERIALIZED (
+          SELECT 1 FROM "membresias" WHERE "espacioId"=${espacioId} AND "usuarioId"=${actorId}
+        ), miembros AS MATERIALIZED (
+          SELECT m."usuarioId",u."nombre",u."email",m."rol",m."creadoEn"
+          FROM "membresias" m JOIN "usuarios" u ON u."id"=m."usuarioId"
+          WHERE m."espacioId"=${espacioId} AND EXISTS (SELECT 1 FROM autorizacion)
+        )
+        SELECT EXISTS (SELECT 1 FROM autorizacion) AS autorizado,
+          count(*)::int AS total,
+          (count(*) FILTER (WHERE "rol"='ADMINISTRADOR'))::int AS "totalAdministradores",
+          COALESCE((SELECT jsonb_agg(jsonb_build_object('usuarioId',p."usuarioId",'nombre',p."nombre",'email',p."email",'rol',p."rol") ORDER BY p."creadoEn" ASC,p."usuarioId" ASC)
+            FROM (SELECT * FROM miembros ORDER BY "creadoEn" ASC,"usuarioId" ASC LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}) p),'[]'::jsonb) AS datos
+        FROM miembros`;
+      if (!fila?.autorizado) throw new NotFoundException('Espacio no encontrado');
+      return { datos: fila.datos, total: fila.total, totalAdministradores: fila.totalAdministradores };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
   }
 
-  async eliminarMembresia(espacioId: string, usuarioId: string): Promise<boolean> {
-    const resultado = await this.prisma.membresia.deleteMany({
-      where: { espacioId, usuarioId },
-    });
-    return resultado.count > 0;
+  async gestionarMembresia(datos: GestionMembresia): Promise<MembresiaEntity | null> {
+    return this.prisma.$transaction(async tx => {
+      // Mismo orden que invitaciones: usuarios ordenados -> espacio -> membresías.
+      const ids = [...new Set([datos.actorId, datos.objetivoId])].sort();
+      await tx.$queryRaw`SELECT "id" FROM "usuarios" WHERE "id" = ANY(${ids}) ORDER BY "id" FOR UPDATE`;
+      const [espacio] = await tx.$queryRaw<{ id: string; esPersonal: boolean }[]>`SELECT "id","esPersonal" FROM "espacios_de_trabajo" WHERE "id" = ${datos.espacioId} FOR UPDATE`;
+      if (!espacio) throw new NotFoundException('Espacio no encontrado');
+      const miembros = await tx.$queryRaw<MembresiaEntity[]>`SELECT * FROM "membresias" WHERE "espacioId" = ${espacio.id} ORDER BY "usuarioId" FOR UPDATE`;
+      const actor = miembros.find(m => m.usuarioId === datos.actorId);
+      if (!actor) throw new NotFoundException('Espacio no encontrado');
+      if (datos.accion !== 'SALIR' && actor.rol !== 'ADMINISTRADOR') throw new ForbiddenException('Se requiere el rol de administrador del espacio');
+      if (datos.accion === 'SALIR' && datos.objetivoId !== datos.actorId) throw new ForbiddenException('Solo puedes salir con tu propia membresía');
+      const objetivo = miembros.find(m => m.usuarioId === datos.objetivoId);
+      if (!objetivo) throw new NotFoundException('Miembro no encontrado');
+      const pierdeAdmin = objetivo.rol === 'ADMINISTRADOR' && (datos.accion !== 'ROL' || datos.rol === 'MIEMBRO');
+      if (pierdeAdmin && miembros.filter(m => m.rol === 'ADMINISTRADOR').length <= 1) throw new ConflictException('Debe quedar al menos un administrador en el espacio. Transfiere el rol antes.');
+      if (datos.accion === 'QUITAR' && datos.objetivoId !== datos.actorId && objetivo.rol === 'ADMINISTRADOR') throw new ConflictException('Primero cambia su rol a miembro');
+      if (datos.accion === 'ROL') {
+        if (objetivo.rol === datos.rol) return objetivo;
+        return aMembresia(await tx.membresia.update({ where: { id: objetivo.id }, data: { rol: datos.rol } }));
+      }
+      // Quitar membresía no elimina Usuario, tareas ni ProyectoMiembro; no existe
+      // FK de estas entidades a Membresia. Se conserva la política previa.
+      await tx.membresia.delete({ where: { id: objetivo.id } });
+      return null;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
   }
 }

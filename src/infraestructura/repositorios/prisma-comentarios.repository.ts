@@ -8,6 +8,7 @@ import { conErroresTransitorios } from '../prisma/errores-transitorios';
 import { clavesComentario, nuevaHuella, verificarHuella } from '../seguridad/huella-comentario';
 import { PrismaPushOutboxRepository } from './prisma-push-outbox.repository';
 import { registrarAviso } from './prisma-inapp.repository';
+import { registrarCorreo } from '../correo/prisma-correo-outbox';
 
 type Tx = Prisma.TransactionClient;
 const marcadorPendiente = new Date('9999-12-31T23:59:59.000Z');
@@ -117,6 +118,7 @@ export class PrismaComentariosRepository implements ComentariosRepository {
             tipo: menciones.includes(id) ? 'MENCION' as const : 'COMENTARIO' as const, tareaId, comentarioId: c.id };
           await registrarAviso(tx, evento);
           await outbox.encolar(evento);
+          await registrarCorreo(tx, { ...evento, ocurridoEn: c.creadoEn });
         }
         // Un marcador sin caducidad inmediata es seguro incluso si el proceso cae antes
         // de recibir confirmación del commit. Se fija la caducidad solo después del commit.

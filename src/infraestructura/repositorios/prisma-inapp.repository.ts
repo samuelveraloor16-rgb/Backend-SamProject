@@ -12,10 +12,9 @@ export async function registrarAviso(tx: Prisma.TransactionClient, evento: Nuevo
   const digest = createHash('sha256').update(JSON.stringify([evento.claveUnica, evento.usuarioId])).digest('hex');
   const reserva = await tx.identidadAviso.createMany({ data: [{ digest }], skipDuplicates: true });
   if (!reserva.count) return false;
-  const preferencia = await tx.preferenciaNotificacion.findUnique({
-    where: { usuarioId_tipo: { usuarioId: evento.usuarioId, tipo: evento.tipo } }, select: { inApp: true },
-  });
-  if (evento.tipo !== 'MENCION' && preferencia?.inApp !== true) return false;
+  // Regla vigente: el aviso interno forma parte del funcionamiento normal y no se
+  // condiciona por preferencias por evento. Esas preferencias gobiernan solo los
+  // canales externos (dispositivo/correo), evaluados en sus propios repositorios.
   const titulos = { MENCION: 'Te mencionaron', COMENTARIO: 'Nuevo comentario', TAREA_ASIGNADA: 'Tarea asignada', TAREA_POR_VENCER: 'Tarea por vencer', TAREA_VENCIDA: 'Tarea vencida' };
   // Legacy legítimo: conservarlo sin duplicar, nunca acreditar pertenencia desde JSON.
   if (evento.comentarioId && await tx.notificacion.findFirst({ where: {

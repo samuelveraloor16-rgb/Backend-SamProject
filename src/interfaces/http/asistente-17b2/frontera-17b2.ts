@@ -23,10 +23,19 @@ export interface DependenciasFrontera17B2 {
   identidad(token: string): IdentidadAsistente;
   acceso: AccesoResumenProyecto;
   cuota: CuotaAsistente17CPort;
+  cuotaLocal?: CuotaAsistente17CPort;
   validarConsulta?: typeof validarConsulta17B2;
   verificarDisponibilidad?:()=>void;
   verificarConsentimiento?:(usuarioId:string)=>Promise<void>;
   observarAdmision?:(etapa:EtapaGroq)=>void;
+  prepararConsulta?:(pregunta:string, identidad:IdentidadAsistente, contexto:Contexto17B2, restante:()=>number)=>Promise<
+    { aclaracion:string; verificar():Promise<boolean> } | { ejecutar():Promise<unknown> } | null>;
+  fallbackAutomatico?:()=>boolean;
+  // Selección pura; ejecución solo después de las precondiciones y cuota antiabuso.
+  seleccionarLocal?:(pregunta:string)=> null | {
+    cuota: CuotaAsistente17CPort;
+    ejecutar(identidad:IdentidadAsistente, contexto:Contexto17B2, restante:()=>number):Promise<unknown>;
+  };
   crear(identidad: IdentidadAsistente, contexto: Contexto17B2, deadlineTotalMs: number): { ejecutar(pregunta: unknown): Promise<unknown> };
 }
 export class FronteraAsistente17B2 {
@@ -49,7 +58,16 @@ export class FronteraAsistente17B2 {
       const credencial = credencialVerificada17B2(req);
       if (!credencial) throw error17B2('NO_AUTENTICADO');
       const identidad = this.dependencias.identidad(credencial.token);
+      let local: ReturnType<NonNullable<DependenciasFrontera17B2['seleccionarLocal']>> = null;
       let contexto: Contexto17B2 | undefined;
+      let preparada: Awaited<ReturnType<NonNullable<DependenciasFrontera17B2['prepararConsulta']>>>;
+      let aclaracion: string | undefined;
+      let remota = false;
+      const verificarConsentimientoRemoto = async (usuarioId: string) => {
+        // Solo la rama que puede egresar exige aceptación. Sin puerto, cerrado.
+        if (!this.dependencias.verificarConsentimiento) throw error17B2('NO_DISPONIBLE');
+        await this.dependencias.verificarConsentimiento(usuarioId);
+      };
       const admision = new AdmisionAsistente17C({ verificarActual: async () => {
         // También en la precondición17C: DTO, credencial actual, visibilidad/membresía y luego flag.
         validarTransporte17B2(req); validarConsulta(body);
@@ -63,22 +81,43 @@ export class FronteraAsistente17B2 {
         if (typeof acceso.espacioId !== 'string' || !acceso.espacioId || typeof acceso.asistenteActivo !== 'boolean') throw error17B2('INTERNO');
         if (!acceso.asistenteActivo) { this.dependencias.observarAdmision?.('FLAG_OFF'); throw error17B2('NO_PERMITIDO'); }
         this.dependencias.observarAdmision?.('ACCESO_OK');
-        await this.dependencias.verificarConsentimiento?.(actual.usuarioId);
-        this.dependencias.verificarDisponibilidad?.();
+        contexto = Object.freeze({ proyectoId, espacioId: acceso.espacioId, usuarioId: actual.usuarioId });
+        preparada = await this.dependencias.prepararConsulta?.(pregunta, identidad, contexto, restante) ?? null;
+        if (preparada && 'aclaracion' in preparada) aclaracion = preparada.aclaracion;
+        local = this.dependencias.seleccionarLocal?.(pregunta) ?? null;
+        if (!preparada && !local && this.dependencias.fallbackAutomatico?.() === false)
+          aclaracion = 'Puedo consultar tareas, estados, avance, prioridades, fechas, responsables y carga de este proyecto. Precisa qué necesitas; para un nombre usa comillas. Esta orientación no consume una consulta.';
+        remota = !aclaracion && !preparada && !local;
+        if (remota) {
+          await verificarConsentimientoRemoto(actual.usuarioId);
+          this.dependencias.verificarDisponibilidad?.();
+        }
         this.dependencias.observarAdmision?.('PRECONDICIONES_OK');
         contexto = Object.freeze({ proyectoId, espacioId: acceso.espacioId, usuarioId: actual.usuarioId });
         restante(); // No reservar si la precondición terminó fuera del presupuesto lógico.
         return { usuarioId: actual.usuarioId };
-      } }, this.dependencias.cuota);
+      } }, { reservar: usuarioId => aclaracion ? Promise.resolve() : (preparada && 'ejecutar' in preparada ? this.dependencias.cuotaLocal ?? this.dependencias.cuota : local?.cuota ?? this.dependencias.cuota).reservar(usuarioId) });
       const timeout = new Promise<never>((_resolve, reject) => {
         timer = setTimeout(() => { cerrada = true; reject(error17B2('NO_DISPONIBLE')); }, restante());
       });
       const trabajo = admision.ejecutar(async () => {
-        this.dependencias.observarAdmision?.('CUOTA_OK');
         if (!contexto) throw error17B2('INTERNO');
+        if (aclaracion) {
+          if (preparada && 'verificar' in preparada && !await preparada.verificar()) throw error17B2('NO_DISPONIBLE');
+          const actual = await identidad.verificarActual();
+          const acceso = actual ? await this.dependencias.acceso.leerActual(proyectoId, actual.usuarioId) : null;
+          if (!actual || actual.usuarioId !== contexto.usuarioId) throw error17B2('NO_AUTENTICADO');
+          if (!acceso || acceso.espacioId !== contexto.espacioId) throw error17B2('NO_ENCONTRADO');
+          if (!acceso.asistenteActivo) throw error17B2('NO_PERMITIDO');
+          restante(); return { respuesta: aclaracion };
+        }
+        this.dependencias.observarAdmision?.('CUOTA_OK');
         // Commit tardío/incierto jamás autoriza trabajo después del cierre; no se reembolsa.
         const presupuesto17A = restante();
-        const resultado = await this.dependencias.crear(identidad, contexto, presupuesto17A).ejecutar(pregunta);
+        if (remota) await verificarConsentimientoRemoto(contexto.usuarioId);
+        const resultado = preparada && 'ejecutar' in preparada ? await preparada.ejecutar() : local ? await local.ejecutar(identidad, contexto, restante) :
+          await this.dependencias.crear(identidad, contexto, presupuesto17A).ejecutar(pregunta);
+        if (remota) await verificarConsentimientoRemoto(contexto.usuarioId);
         restante(); return respuesta17B2(resultado);
       });
       // Observa rechazos tardíos; no cancela retroactivamente SQL/proveedor. No es SLA HTTP end-to-end.

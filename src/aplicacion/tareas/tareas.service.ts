@@ -27,6 +27,8 @@ import {
 } from '../../dominio/puertos/espacio.repository';
 import { asegurarMiembro } from '../comun/acceso-espacio';
 import { esVencida } from '../../dominio/metricas/progreso';
+import { PRIORIDAD_RANGO } from '../../dominio/metricas/prioridad-tarea';
+export { PRIORIDAD_RANGO } from '../../dominio/metricas/prioridad-tarea';
 import { envelope, paginarEnMemoria, type Envelope } from '../comun/paginacion';
 import {
   ActualizarTareaDto,
@@ -76,12 +78,6 @@ export function aTareaPublica(t: TareaCompleta): TareaPublica {
   };
 }
 
-export const PRIORIDAD_RANGO: Record<PrioridadTarea, number> = {
-  BAJA: 1,
-  MEDIA: 2,
-  ALTA: 3,
-  URGENTE: 4,
-};
 
 // RF-16: orden estable. fechaLimite: nulls siempre al final. Default direccion: creadoEn→desc, fechaLimite→asc, prioridad→desc.
 export function ordenarTareas(
@@ -295,6 +291,7 @@ export class TareasService {
       dto.responsableId,
       dto.responsableId !== undefined,
     );
+    const etiquetasIds = await this.validarEtiquetas(proyecto.espacioId, dto.etiquetas);
     const tarea = await this.tareas.crearSubtareaAutorizada({
       titulo,
       descripcion: dto.descripcion ?? null,
@@ -303,7 +300,7 @@ export class TareasService {
       responsableId: responsableId.valor ?? null,
       proyectoId: padre.proyectoId,
       tareaPadreId: padre.id,
-      etiquetasIds: [],
+      etiquetasIds,
     }, usuarioId);
     return aTareaPublica(tarea);
   }

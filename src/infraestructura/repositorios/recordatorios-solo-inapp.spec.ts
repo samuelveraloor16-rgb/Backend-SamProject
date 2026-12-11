@@ -73,14 +73,14 @@ describe('Generación explícita SOLO_INAPP sin DB, timers ni proveedores', () =
     expect(reserva).not.toHaveBeenCalled();
   });
 
-  it.each([null, { inApp: false, push: true }])('respeta preferencia inApp %j y no reprocesa identidad consumida al activar después', async pref => {
+  it.each([null, { inApp: false, push: true }])('preferencia inApp %j no suprime el aviso interno ni permite replay posterior', async pref => {
     const s = setup();
     s.tx.preferenciaNotificacion.findUnique.mockResolvedValue(pref);
-    expect(await s.coordinator.ejecutar('SOLO_INAPP')).toMatchObject({ generadas: 0 });
+    expect(await s.coordinator.ejecutar('SOLO_INAPP')).toMatchObject({ generadas: 1 });
     s.tx.preferenciaNotificacion.findUnique.mockResolvedValue({ inApp: true, push: true });
     await s.coordinator.ejecutar('SOLO_INAPP');
-    expect(s.avisos).toHaveLength(0); // Semántica antirrepetición existente, no replay de opt-out.
-    expect(s.tx.preferenciaNotificacion.findUnique).toHaveBeenCalledWith({ where: { usuarioId_tipo: { usuarioId: s.candidato.responsableId, tipo: 'TAREA_POR_VENCER' } }, select: { inApp: true } });
+    expect(s.avisos).toHaveLength(1); // La identidad durable sigue impidiendo repetir el mismo aviso.
+    expect(s.tx.preferenciaNotificacion.findUnique).not.toHaveBeenCalled();
     expect(s.prohibido).not.toHaveBeenCalled();
     expect(reserva).not.toHaveBeenCalled();
   });

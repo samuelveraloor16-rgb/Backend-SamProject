@@ -7,10 +7,12 @@ import { OrquestadorAsistente17A } from '../../aplicacion/asistente/orquestador-
 import { PrismaService } from '../prisma/prisma.service';
 import { fuentesRetenidas17A } from './fuentes-retenidas-17a';
 import { prismaControlado17A } from './prisma-controlado-17a';
+import type { renderRespuesta17A } from '../../aplicacion/asistente/render-respuesta-17a';
 
 /** Composición privada explícita, sin registro en AppModule. Identidad/acceso siguen siendo puertos servidor. */
 export function componerAsistente17A(prisma: PrismaService, identidad: IdentidadAsistente, acceso: AccesoResumenProyecto,
-  contexto: { proyectoId: string; espacioId: string; usuarioId: string }, proveedor: PuertoProveedorIA, config: unknown) {
+  contexto: { proyectoId: string; espacioId: string; usuarioId: string }, proveedor: PuertoProveedorIA, config: unknown,
+  presentar?: typeof renderRespuesta17A) {
   // Copiar primitivas de contexto servidor, no retener un objeto mutable del llamador.
   const { proyectoId: p, espacioId: e, usuarioId: u } = contexto;
   return new OrquestadorAsistente17A(proveedor, control => {
@@ -22,5 +24,5 @@ export function componerAsistente17A(prisma: PrismaService, identidad: Identidad
     const guarda = new Guarda17A(i, a, p, e, u);
     return { registro: new RegistroHerramientasAsistente(new CapturaHerramientas17A(fuentesRetenidas17A(db, p, u, e), i, a, guarda), p),
       verificarActual: () => guarda.verificarActual() };
-  }, config);
+  }, config, presentar);
 }

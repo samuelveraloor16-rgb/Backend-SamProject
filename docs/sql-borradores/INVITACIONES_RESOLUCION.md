@@ -53,53 +53,6 @@ runtime con una BD sin columnas: no activar este backend antes de autorización
 y aplicación. El endpoint token existente se adapta; ID/rechazo quedan como
 operaciones de aplicación/puerto, sin rutas HTTP nuevas ni listados.
 
-## Autorización futura (no ejecutada)
+## Nota de publicación
 
-1. Aprobar por separado el SQL exacto y la identidad del target (host, puerto,
-   base, esquema y versión), con evidencia sin credenciales; confirmar que no
-   se apunta a datos reales/LAN/sandbox por inferencia. Inventariar columnas,
-   enum y FK existentes: abortar si no coincide el baseline, no usar IF NOT EXISTS
-   para ocultar drift. No ejecutar migrate diff/dev/deploy/db push.
-2. Backup restaurable y restauración ensayada en target autorizado, ventana de
-   mantenimiento y revisión de locks/tiempos. DDL requiere locks exclusivos;
-   FK valida referencias. No aplicar parciales ni arrastrar SQL G2 pausado.
-3. La línea aislada previa usó SQL directo sin `_prisma_migrations`: mantener
-   ese hecho explícito, no insertar ni resolver entradas ficticias. Acordar
-   reconciliación futura de historia antes de cualquier deploy Prisma global.
-4. Detener escritores viejos para activar semántica nueva. El default permite
-   escritura legacy, pero código legacy ignora RECHAZADA y puede reaceptar;
-   convivir a largo plazo o hacer rollback de código no es seguro. Autorizar
-   cliente/build nuevos en ubicación aislada y sincronización LAN aparte.
-5. Ejecutar el borrador completo dentro de su transacción solo con aprobación;
-   comprobar columnas/defaults/FK y conteos legacy sin imprimir hashes/correos.
-   Verificar en entorno autorizado carreras con conexiones reales: aceptar vs
-   aceptar/rechazar, otros actores, duplicados y rollback por unique conflict.
-6. Antes de COMMIT, error -> ROLLBACK de toda la TX. Tras COMMIT, preferir corrección
-   hacia adelante conservando resoluciones; rollback a binario legacy exige
-   congelar aceptación/rechazo. No proporcionar DROP ni borrar evidencia. Una
-   restauración de backup requiere aprobación separada y reconciliar escrituras
-   posteriores. No hay script de rollback destructivo incluido.
-
-Pruebas de mocks/política no demuestran locks ni concurrencia real PostgreSQL.
-No se ejecutó este SQL ni se sincronizó ningún backend LAN en esta tarea.
-
-## Validación local ejecutada
-
-Desde `Backend-SamProject/`, sin scripts npm/pretest/predev:
-
-```text
-node node_modules/typescript/bin/tsc --noEmit --incremental false
-=> exit 0 (sin emitir dist ni tsbuildinfo)
-
-node node_modules/jest/bin/jest.js --runInBand --no-cache --runTestsByPath src/dominio/invitaciones/resolucion-invitacion.spec.ts src/infraestructura/repositorios/prisma-espacio.invitaciones.spec.ts src/aplicacion/espacios/espacios.service.spec.ts
-=> 3 suites, 47 pruebas aprobadas
-
-node node_modules/prisma/build/index.js validate --config prisma/invitaciones-offline.config.ts
-=> schema válido
-```
-
-La config offline fija URL ficticia puerto 1 y no importa dotenv: no lee `.env`
-ni intenta conexión. No se instaló ni generó cliente/herramientas. No hubo
-pruebas SQL reales, migración, PG sandbox, deploy, cambios a compilado ni Git.
-Las dos fixtures existentes de calendario/tareas solo cambian el nombre del
-método del puerto para conservar TypeScript; no se ejecutaron esas suites.
+Versión pública de documentación técnica histórica. Se omiten secciones de ejecución, custodia y diagnóstico del entorno local; los originales se conservan exclusivamente en el repositorio local. Esta publicación no ejecuta ni acredita nueva QA, despliegue o entrega externa. No habilita gates ni cambia el alcance funcional; el asistente sigue siendo de solo lectura y su aceptación integral permanece pendiente.

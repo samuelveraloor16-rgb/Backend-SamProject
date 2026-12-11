@@ -2,6 +2,11 @@
 
 2026-11-26. Entrega para revisión del orquestador, no cierre RF21 ni despliegue.
 
+> **Superado en 2026-12-11:** `registrarAviso` ya no consulta preferencias ni
+> condiciona el aviso interno («otros solo inApp explícito» dejó de aplicar).
+> Se conserva la reserva de identidad. Véase
+> `AVISOS_INTERNOS_SIN_PREFERENCIA_RF21.md`.
+
 ## Baseline preservado
 
 Leídos AGENTS.md, DERCAS docx (XML en memoria), adicendum, contrato §§8/9/10 y documentos RF21 bloques1/2A. Baseline local ya contenía cambios no confirmados de ambos bloques. `rf21-inapp-baseline-hashes.json` captura SHA256 de archivos versionados y nuevos no ignorados antes de editar. `rf21-inapp-delta-hashes.json` contiene antes/después de los siete archivos preexistentes modificados por esta continuación. No se restauró contra HEAD.
@@ -33,15 +38,6 @@ Sin backfill: legacy MENCION con relaciones originales sigue legible. Si se repr
 
 Las pruebas de autorización usan un adaptador simulado y aserciones del SQL; **no ejecutan SQL real**. El filtro autorizado materializa IDs accesibles antes de paginar: requiere evaluar rendimiento/volumen en PostgreSQL antes de despliegue. No se afirma prueba exhaustiva de concurrencia ni límites de grandes volúmenes.
 
-## Verificaciones ejecutadas offline
+## Nota de publicación
 
-Binarios locales existentes, sin pretest/ensure-pg ni npm test:
-
-1. `node node_modules/prisma/build/index.js validate`: correcto (incluida ejecución final).
-2. `node node_modules/prisma/build/index.js generate --no-hints`: Prisma Client 7.10.1 generado localmente, sin instalación solicitada.
-3. `node node_modules/typescript/bin/tsc --noEmit`: correcto final.
-4. `node node_modules/jest/bin/jest.js --runInBand --testPathIgnorePatterns='integration.spec.ts'`: **30 suites, 432/432 pruebas** final. Excluidas explícitamente suites PostgreSQL integration; incluye RF19 offline, RF20, preferencias y nuevas pruebas in-app.
-5. ESLint sobre ocho archivos TS modificados/nuevos: **0 errores, 6 advertencias any preexistentes** en suite RF20 comentarios.
-6. `git diff --check`: correcto, únicamente avisos de normalización LF/CRLF. No staging/commit/push.
-
-Hubo corridas intermedias fallidas por mocks antiguos sin modelo identidad y tipado estricto de fixtures; corregidas. No se ejecutó PostgreSQL, migración real, SMTP, HTTP externo, notificaciones reales ni installs. Prisma validate/generate no prueban FK ni aislamiento. Rollback/carreras/cascadas/durabilidad real requieren PostgreSQL aislado autorizado; mocks no las acreditan. La disponibilidad de tablas nuevas es requisito de despliegue: falta de esquema falla cerrada y revierte negocio, no degrada a generación insegura. Correo y verificación física siguen pendientes.
+Versión pública de documentación técnica histórica. Se omiten secciones de ejecución, custodia y diagnóstico del entorno local; los originales se conservan exclusivamente en el repositorio local. Esta publicación no ejecuta ni acredita nueva QA, despliegue o entrega externa. No habilita gates ni cambia el alcance funcional; el asistente sigue siendo de solo lectura y su aceptación integral permanece pendiente.

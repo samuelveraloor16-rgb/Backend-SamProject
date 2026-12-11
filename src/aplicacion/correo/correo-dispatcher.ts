@@ -1,7 +1,7 @@
 import type { CorreoDispatchRepository, CorreoEventosProvider, EvidenciaCorreoVerificado, ResultadoCorreo } from '../../dominio/puertos/correo-eventos';
 
-/** No se registra en DI hasta contar con adaptador de elegibilidad y verificación.
- * SMTP se invoca DESPUÉS de confirmar preparar(), nunca en su transacción. */
+/** SMTP se invoca DESPUÉS de confirmar preparar(), nunca en su transacción.
+ * La composición actual no acredita verificación y el timer mantiene su gate. */
 export class CorreoDispatcher {
   private ocupado = false;
   constructor(private readonly repository: CorreoDispatchRepository,

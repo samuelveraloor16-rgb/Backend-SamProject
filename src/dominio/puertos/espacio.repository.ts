@@ -57,6 +57,18 @@ export interface DatosCrearInvitacion {
   expiraEn: Date;
 }
 
+export interface InvitacionPendientePublica {
+  id: string; email: string; rol: RolEspacio; estado: 'PENDIENTE';
+  espacio: { id: string; nombre: string }; expiraEn: Date; creadoEn: Date;
+}
+
+export interface MiembroEspacioPublico {
+  usuarioId: string; nombre: string; email: string; rol: RolEspacio;
+}
+export type GestionMembresia = {
+  espacioId: string; actorId: string; objetivoId: string;
+} & ({ accion: 'ROL'; rol: RolEspacio } | { accion: 'QUITAR' | 'SALIR' });
+
 export interface EspacioRepository {
   /** RF-05: espacios del usuario (personales primero, luego por creadoEn). Sin paginación: el volumen por usuario es pequeño. */
   listarDeUsuario(usuarioId: string): Promise<EspacioConMembresia[]>;
@@ -74,6 +86,9 @@ export interface EspacioRepository {
   buscarUsuarioPorEmail(email: string): Promise<{ id: string; email: string } | null>;
 
   crearInvitacion(datos: DatosCrearInvitacion): Promise<InvitacionEntity>;
+  listarInvitacionesPendientes(usuarioId: string, tipo: 'RECIBIDAS' | 'ENVIADAS', page: number, pageSize: number): Promise<{
+    datos: InvitacionPendientePublica[]; total: number;
+  }>;
   buscarInvitacionPorTokenHash(tokenHash: string): Promise<InvitacionEntity | null>;
   /** Una TX: lee correo actual del usuario servidor, bloquea, valida, consume y crea membresía.
    * Nunca recibe email/rol del cliente. Misma resolución solo idempotente con actor acreditado.
@@ -84,12 +99,9 @@ export interface EspacioRepository {
     resolucion: ResolucionInvitacion;
   }): Promise<ResultadoResolverInvitacion>;
 
-  actualizarRolMembresia(
-    espacioId: string,
-    usuarioId: string,
-    rol: RolEspacio,
-  ): Promise<MembresiaEntity | null>;
-  eliminarMembresia(espacioId: string, usuarioId: string): Promise<boolean>;
+  listarMiembros(espacioId: string, actorId: string, page: number, pageSize: number): Promise<{ datos: MiembroEspacioPublico[]; total: number; totalAdministradores: number }>;
+  /** Autoridad y último administrador se validan bajo el mismo lock de espacio. */
+  gestionarMembresia(datos: GestionMembresia): Promise<MembresiaEntity | null>;
 }
 
 export const ESPACIO_REPOSITORY = Symbol('ESPACIO_REPOSITORY');

@@ -84,10 +84,11 @@ describe('EspaciosService', () => {
       contarAdministradores: jest.fn(),
       buscarUsuarioPorEmail: jest.fn(),
       crearInvitacion: jest.fn(),
+      listarInvitacionesPendientes: jest.fn(),
       buscarInvitacionPorTokenHash: jest.fn(),
       resolverInvitacion: jest.fn(),
-      actualizarRolMembresia: jest.fn(),
-      eliminarMembresia: jest.fn(),
+      listarMiembros: jest.fn(),
+      gestionarMembresia: jest.fn(),
     };
     tareas = {
       listarCalendario: jest.fn().mockResolvedValue([]),
@@ -194,12 +195,13 @@ describe('EspaciosService', () => {
         .mockResolvedValueOnce(membresia({ usuarioId: 'otro' })); // ya miembro
       espacios.buscarPorId.mockResolvedValue(espacio());
       espacios.buscarUsuarioPorEmail.mockResolvedValue({ id: 'otro', email: 'nuevo@example.com' });
+      espacios.crearInvitacion.mockRejectedValue(new ConflictException('El usuario ya es miembro del espacio'));
       await expect(
         service.invitar('esp-1', 'user-1', { email: 'nuevo@example.com' }),
       ).rejects.toBeInstanceOf(ConflictException);
     });
 
-    it('crea la invitación, envía correo y NO devuelve el token', async () => {
+    it('crea invitación interna y NO envía correo ni devuelve token/hash', async () => {
       espacios.obtenerMembresia.mockResolvedValue(membresia());
       espacios.buscarPorId.mockResolvedValue(espacio());
       espacios.buscarUsuarioPorEmail.mockResolvedValue(null);
@@ -209,21 +211,38 @@ describe('EspaciosService', () => {
         expect.objectContaining({ id: 'inv-9', email: 'nuevo@example.com', rol: 'MIEMBRO' }),
       );
       expect(resp).not.toHaveProperty('token');
-      expect(mailer.enviar).toHaveBeenCalledTimes(1);
+      expect(mailer.enviar).not.toHaveBeenCalled();expect(resp).not.toHaveProperty('tokenHash');
       expect(espacios.crearInvitacion).toHaveBeenCalledWith(
         expect.objectContaining({ email: 'nuevo@example.com', rol: 'MIEMBRO', espacioId: 'esp-1' }),
       );
     });
 
-    it('la invitación se crea igualmente si SMTP falla (falla controlada)', async () => {
+    it('no consulta SMTP aunque el proveedor esté caído', async () => {
       espacios.obtenerMembresia.mockResolvedValue(membresia());
       espacios.buscarPorId.mockResolvedValue(espacio());
       espacios.buscarUsuarioPorEmail.mockResolvedValue(null);
       espacios.crearInvitacion.mockImplementation(async (datos) => invitacion({ ...datos, id: 'inv-10' }));
-      mailer.enviar.mockResolvedValue(false);
+      mailer.enviar.mockRejectedValue(new Error('SMTP_OFF'));
       const resp = await service.invitar('esp-1', 'user-1', { email: 'nuevo@example.com' });
       expect(resp.id).toBe('inv-10');
+      expect(mailer.enviar).not.toHaveBeenCalled();
     });
+    it('no registrado es400 del adaptador después de autorización y no crea cuenta',async()=>{
+      espacios.obtenerMembresia.mockResolvedValue(membresia());espacios.buscarPorId.mockResolvedValue(espacio());
+      espacios.crearInvitacion.mockRejectedValue(new BadRequestException('No hay un destinatario registrado disponible para ese correo'));
+      await expect(service.invitar('esp-1','user-1',{email:'ausente@example.invalid'})).rejects.toBeInstanceOf(BadRequestException);
+      expect(usuarios.crearConEspacioPersonal).not.toHaveBeenCalled();expect(mailer.enviar).not.toHaveBeenCalled();
+    });
+    it('normaliza y usa roldefault; deja exclusión de duplicados al adaptador transaccional',async()=>{
+      espacios.obtenerMembresia.mockResolvedValue(membresia());espacios.buscarPorId.mockResolvedValue(espacio());
+      espacios.crearInvitacion.mockImplementation(async datos=>invitacion(datos));
+      await service.invitar('esp-1','user-1',{email:'  NUEVO@EXAMPLE.COM '});
+      expect(espacios.crearInvitacion).toHaveBeenCalledWith(expect.objectContaining({email:'nuevo@example.com',rol:'MIEMBRO'}));
+    });
+  });
+  it('listados propios paginados no reciben correo/actor desde cliente',async()=>{
+    espacios.listarInvitacionesPendientes.mockResolvedValue({datos:[],total:0});
+    for(const tipo of ['RECIBIDAS','ENVIADAS'] as const){expect(await service.listarInvitacionesPendientes('user-1',tipo,{page:2,pageSize:10})).toEqual({datos:[],meta:{pagina:2,tamanoPagina:10,total:0,totalPaginas:0}});expect(espacios.listarInvitacionesPendientes).toHaveBeenLastCalledWith('user-1',tipo,2,10);}
   });
 
   describe('aceptarInvitacion (RF-06)', () => {
@@ -257,6 +276,9 @@ describe('EspaciosService', () => {
       expect(espacios.resolverInvitacion).toHaveBeenCalledWith({ selector: { tokenHash: sha256Hex(tokenPlano) }, usuarioId: 'user-2', resolucion: 'ACEPTADA' });
       expect(usuarios.buscarPorId).not.toHaveBeenCalled();
       expect(espacios.buscarInvitacionPorTokenHash).not.toHaveBeenCalled();
+    });
+    it.each(['INVALIDA','OTRO_CORREO','ESPACIO_NO_ENCONTRADO'] as const)('ID %s es404 sin revelar identidad/espacio',async error=>{
+      espacios.resolverInvitacion.mockResolvedValue({error});await expect(service.aceptarInvitacionPorId('inv-1','user-2')).rejects.toBeInstanceOf(NotFoundException);await expect(service.rechazarInvitacion({id:'inv-1'},'user-2')).rejects.toBeInstanceOf(NotFoundException);
     });
 
     it('rechaza token inexistente con 400', async () => {
@@ -298,94 +320,76 @@ describe('EspaciosService', () => {
 
   describe('quitarMiembro (RF-07)', () => {
     it('403 si el actor no es administrador', async () => {
-      espacios.obtenerMembresia.mockResolvedValue(membresia({ rol: 'MIEMBRO' }));
+      espacios.gestionarMembresia.mockRejectedValue(new ForbiddenException());
       await expect(service.quitarMiembro('esp-1', 'user-1', 'user-2')).rejects.toBeInstanceOf(
         ForbiddenException,
       );
     });
 
     it('404 si el objetivo no es miembro', async () => {
-      espacios.obtenerMembresia
-        .mockResolvedValueOnce(membresia()) // actor admin
-        .mockResolvedValueOnce(null); // objetivo no encontrado
-      espacios.buscarPorId.mockResolvedValue(espacio());
+      espacios.gestionarMembresia.mockRejectedValue(new NotFoundException());
       await expect(service.quitarMiembro('esp-1', 'user-1', 'user-2')).rejects.toBeInstanceOf(
         NotFoundException,
       );
     });
 
-    it('400 si se intenta quitar al último ADMINISTRADOR', async () => {
-      espacios.obtenerMembresia
-        .mockResolvedValueOnce(membresia()) // actor admin
-        .mockResolvedValueOnce(membresia({ usuarioId: 'user-2', rol: 'ADMINISTRADOR' })); // objetivo
-      espacios.buscarPorId.mockResolvedValue(espacio());
-      espacios.contarAdministradores.mockResolvedValue(1);
+    it('409 si el adaptador rechaza quitar al último ADMINISTRADOR', async () => {
+      espacios.gestionarMembresia.mockRejectedValue(new ConflictException());
       await expect(service.quitarMiembro('esp-1', 'user-1', 'user-2')).rejects.toBeInstanceOf(
-        BadRequestException,
+        ConflictException,
       );
     });
 
-    it('400 en espacio personal', async () => {
-      espacios.obtenerMembresia.mockResolvedValue(membresia());
+    it('no agrega una excepción personal al quitar: delega autorización transaccional', async () => {
       espacios.buscarPorId.mockResolvedValue(espacio({ esPersonal: true }));
-      await expect(service.quitarMiembro('esp-1', 'user-1', 'user-2')).rejects.toBeInstanceOf(
-        BadRequestException,
-      );
+      espacios.gestionarMembresia.mockResolvedValue(null);
+      await expect(service.quitarMiembro('esp-1', 'user-1', 'user-2')).resolves.toBeUndefined();
     });
 
     it('elimina la membresía en el caso feliz', async () => {
-      espacios.obtenerMembresia
-        .mockResolvedValueOnce(membresia())
-        .mockResolvedValueOnce(membresia({ usuarioId: 'user-2', rol: 'MIEMBRO' }));
-      espacios.buscarPorId.mockResolvedValue(espacio());
-      espacios.eliminarMembresia.mockResolvedValue(true);
+      espacios.gestionarMembresia.mockResolvedValue(null);
       await service.quitarMiembro('esp-1', 'user-1', 'user-2');
-      expect(espacios.eliminarMembresia).toHaveBeenCalledWith('esp-1', 'user-2');
+      expect(espacios.gestionarMembresia).toHaveBeenCalledWith({ espacioId: 'esp-1', actorId: 'user-1', objetivoId: 'user-2', accion: 'QUITAR' });
     });
   });
 
   describe('cambiarRol (RF-07)', () => {
-    it('400 al degradar al último ADMINISTRADOR', async () => {
-      espacios.obtenerMembresia
-        .mockResolvedValueOnce(membresia()) // actor admin
-        .mockResolvedValueOnce(membresia({ usuarioId: 'user-2', rol: 'ADMINISTRADOR' })); // objetivo
-      espacios.contarAdministradores.mockResolvedValue(1);
+    it('409 al degradar al último ADMINISTRADOR', async () => {
+      espacios.gestionarMembresia.mockRejectedValue(new ConflictException());
       await expect(
         service.cambiarRol('esp-1', 'user-1', 'user-2', { rol: 'MIEMBRO' }),
-      ).rejects.toBeInstanceOf(BadRequestException);
+      ).rejects.toBeInstanceOf(ConflictException);
     });
 
     it('permite ascender a ADMINISTRADOR', async () => {
-      espacios.obtenerMembresia
-        .mockResolvedValueOnce(membresia())
-        .mockResolvedValueOnce(membresia({ usuarioId: 'user-2', rol: 'MIEMBRO' }));
-      espacios.actualizarRolMembresia.mockResolvedValue(membresia({ usuarioId: 'user-2', rol: 'ADMINISTRADOR' }));
+      espacios.gestionarMembresia.mockResolvedValue(membresia({ usuarioId: 'user-2', rol: 'ADMINISTRADOR' }));
       const resp = await service.cambiarRol('esp-1', 'user-1', 'user-2', { rol: 'ADMINISTRADOR' });
       expect(resp).toEqual({ usuarioId: 'user-2', espacioId: 'esp-1', rol: 'ADMINISTRADOR' });
+      expect(espacios.gestionarMembresia).toHaveBeenCalledWith({ espacioId: 'esp-1', actorId: 'user-1', objetivoId: 'user-2', accion: 'ROL', rol: 'ADMINISTRADOR' });
     });
   });
 
   describe('salir (RF-07)', () => {
-    it('400 al salir de un espacio personal', async () => {
-      espacios.obtenerMembresia.mockResolvedValue(membresia());
+    it('no agrega una excepción personal al salir: delega autorización transaccional', async () => {
       espacios.buscarPorId.mockResolvedValue(espacio({ esPersonal: true }));
-      await expect(service.salir('esp-1', 'user-1')).rejects.toBeInstanceOf(BadRequestException);
+      espacios.gestionarMembresia.mockResolvedValue(null);
+      await expect(service.salir('esp-1', 'user-1')).resolves.toBeUndefined();
     });
 
-    it('400 si es el único ADMINISTRADOR y quedan otros miembros', async () => {
-      espacios.obtenerMembresia.mockResolvedValue(membresia());
-      espacios.buscarPorId.mockResolvedValue(espacio());
-      espacios.contarAdministradores.mockResolvedValue(1);
-      espacios.contarMiembros.mockResolvedValue(3);
-      await expect(service.salir('esp-1', 'user-1')).rejects.toBeInstanceOf(BadRequestException);
+    it('409 si es el único ADMINISTRADOR incluso solo', async () => {
+      espacios.gestionarMembresia.mockRejectedValue(new ConflictException());
+      await expect(service.salir('esp-1', 'user-1')).rejects.toBeInstanceOf(ConflictException);
     });
 
     it('permite salir a un MIEMBRO', async () => {
-      espacios.obtenerMembresia.mockResolvedValue(membresia({ rol: 'MIEMBRO' }));
-      espacios.buscarPorId.mockResolvedValue(espacio());
-      espacios.eliminarMembresia.mockResolvedValue(true);
+      espacios.gestionarMembresia.mockResolvedValue(null);
       await service.salir('esp-1', 'user-1');
-      expect(espacios.eliminarMembresia).toHaveBeenCalledWith('esp-1', 'user-1');
+      expect(espacios.gestionarMembresia).toHaveBeenCalledWith({ espacioId: 'esp-1', actorId: 'user-1', objetivoId: 'user-1', accion: 'SALIR' });
     });
+  });
+  it('directorio delega actor de sesión y paginación sin recortar permisos en cliente', async () => {
+    espacios.listarMiembros.mockResolvedValue({ datos: [], total: 21, totalAdministradores: 2 });
+    expect(await service.listarMiembros('esp-1', 'user-1', { page: 2, pageSize: 10 })).toEqual({ datos: [], meta: { pagina: 2, tamanoPagina: 10, total: 21, totalPaginas: 3, totalAdministradores: 2 } });
+    expect(espacios.listarMiembros).toHaveBeenCalledWith('esp-1', 'user-1', 2, 10);
   });
 });

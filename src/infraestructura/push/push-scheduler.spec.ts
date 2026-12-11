@@ -5,6 +5,7 @@ import { SchedulerRegistry } from '@nestjs/schedule';
 import { PushCoordinator } from '../../aplicacion/push/push-coordinator';
 import { PushPersistenceModule } from '../repositorios/push-persistence.module';
 import { PushSchedulingModule } from './push-scheduling.module';
+import { InappReminderScheduler } from './inapp-reminder-scheduler';
 
 @Module({ providers: [{ provide: PushCoordinator, useValue: {} }], exports: [PushCoordinator] })
 class OfflinePersistenceModule {}
@@ -21,6 +22,9 @@ describe('Programación RF20 con ScheduleModule real, sin Prisma/I/O', () => {
     app = await Test.createTestingModule({ imports: [PushSchedulingModule] })
       .overrideModule(PushPersistenceModule).useModule(OfflinePersistenceModule)
       .overrideProvider(PushCoordinator).useValue(coordinator)
+      // Esta suite aísla el envío externo opt-in. RF21 tiene su propio timer,
+      // deliberadamente independiente, cubierto por su suite y QA PostgreSQL.
+      .overrideProvider(InappReminderScheduler).useValue({})
       .overrideProvider(ConfigService).useValue({ get: () => enabled }).compile();
     await app.init();
     return coordinator;

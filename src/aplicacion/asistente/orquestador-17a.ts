@@ -31,7 +31,8 @@ export interface DependenciasOperacion17A {
 /** Sin DI/HTTP. Fábrica por ejecutar: no comparte evidencia ni guardas/cortes entre operaciones. */
 export class OrquestadorAsistente17A {
   constructor(private readonly proveedor: PuertoProveedorIA,
-    private readonly crear: (control: Control17A) => DependenciasOperacion17A, private readonly config: unknown) {}
+    private readonly crear: (control: Control17A) => DependenciasOperacion17A, private readonly config: unknown,
+    private readonly presentar: typeof renderRespuesta17A = renderRespuesta17A) {}
 
   async ejecutar(pregunta: unknown): Promise<Resultado<{ respuesta: string }>> {
     const inicio = performance.now();
@@ -82,7 +83,7 @@ export class OrquestadorAsistente17A {
           publicos.push({ nombre: o.nombre as NombreTool17A, datos: copiar17A(r.datos.datos) });
         } else {
           let respuesta: string;
-          try { respuesta = renderRespuesta17A(o.referencias, publicos); } catch { return fallo('VALIDACION'); }
+          try { respuesta = this.presentar(o.referencias, publicos); } catch { return fallo('VALIDACION'); }
           p.comprobar();
           const final = await verificarTodo(); if (!final.ok) return final;
           p.comprobar(); return { ok: true, datos: { respuesta } };

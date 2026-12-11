@@ -65,7 +65,7 @@ describe('adaptador invitaciones (solo mocks, sin concurrencia real BD)', () => 
     expect(h.consultas[0]).toMatch(/usuarios.*FOR UPDATE/s);
     expect(h.consultas[2]).toMatch(/espacios_de_trabajo.*FOR UPDATE/s);
     expect(h.consultas[3]).toMatch(/invitaciones.*FOR UPDATE/s);
-    expect(h.consultas[4]).toContain('clock_timestamp');
+    expect(h.consultas[4]).toContain("clock_timestamp() AT TIME ZONE 'UTC'");
     expect(h.execute.mock.calls[0]?.[0].join('?')).toMatch(/"resultado" = 'PENDIENTE'.*"aceptadaEn" IS NULL.*"expiraEn" > /s);
     expect(h.create).toHaveBeenCalledWith({ data: { usuarioId: 'u1', espacioId: 'e1', rol: 'MIEMBRO' } });
   });

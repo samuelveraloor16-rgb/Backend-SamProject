@@ -17,6 +17,7 @@ import { ConsentimientoGroq } from './consentimiento-groq';
 
 const GROQ_INTERNO = Symbol('GROQ_INTERNO');
 type Opciones = { config: ConfigGroqPreparada; leerClave(): string; medirEntradaExacta(cuerpo: string): Promise<number>; exigirEgresoPrivado?:()=>void;
+  fallbackAutomatico?:()=>boolean;
   validarDestino?:(prisma:PrismaService)=>Promise<void> };
 
 /** Grafo privado sin registro de bootstrap. true NO abre el gate de egreso ni publica rutas. */

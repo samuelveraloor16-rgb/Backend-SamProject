@@ -35,17 +35,23 @@ function almacenamiento() {
 }
 
 describe('RF21 identidad durable in-app (dobles offline)', () => {
-  it.each(['TAREA_ASIGNADA', 'TAREA_POR_VENCER', 'TAREA_VENCIDA', 'COMENTARIO'] as const)('default %s no abre canal y consume identidad', async tipo => {
+  it.each(['TAREA_ASIGNADA', 'TAREA_POR_VENCER', 'TAREA_VENCIDA', 'COMENTARIO'] as const)('sin preferencia %s crea el aviso interno y consume identidad', async tipo => {
     const p = almacenamiento(); const e = { ...base, tipo, comentarioId: tipo === 'COMENTARIO' ? 'c' : null };
-    expect(await p.ejecutar(e)).toBe(false); expect(p.filas()).toEqual([]);
-    p.configurar({ inApp: true, push: false });
-    expect(await p.ejecutar(e)).toBe(false); expect(p.filas()).toEqual([]); expect(p.identidades()).toHaveLength(1);
+    expect(await p.ejecutar(e)).toBe(true); expect(p.filas()).toHaveLength(1);
+    expect(await p.ejecutar(e)).toBe(false); expect(p.filas()).toHaveLength(1); expect(p.identidades()).toHaveLength(1);
+    expect(p.tx.preferenciaNotificacion.findUnique).not.toHaveBeenCalled();
   });
   it('MENCION obligatoria incluso con preferencia simulada inválida; sin contenido privado', async () => {
     const p = almacenamiento(); p.configurar({ inApp: false, push: false });
     expect(await p.ejecutar({ ...base, tipo: 'MENCION' })).toBe(true);
     expect(p.filas()).toEqual([{ usuarioId: 'u', tipo: 'MENCION', titulo: 'Te mencionaron', cuerpo: null, tareaId: 't', comentarioId: 'c' }]);
     expect(p.identidades()[0]).toMatch(/^[a-f0-9]{64}$/);
+  });
+  it('preferencia persistida en false no suprime el aviso interno y el canal push sigue aparte', async () => {
+    const p = almacenamiento(); p.configurar({ inApp: false, push: false });
+    expect(await p.ejecutar(base)).toBe(true);
+    expect(p.filas()).toHaveLength(1);
+    expect(p.tx.preferenciaNotificacion.findUnique).not.toHaveBeenCalled();
   });
   it.each([
     { ...base, comentarioId: null },
@@ -66,11 +72,11 @@ describe('RF21 identidad durable in-app (dobles offline)', () => {
     for (const e of [base, { ...base, usuarioId: 'v' }, { ...base, claveUnica: 'com:otra:u' }]) await p.ejecutar(e);
     expect(p.filas()).toHaveLength(3); expect(p.identidades()).toHaveLength(3);
   });
-  it.each(['identidad', 'preferencia', 'aviso'])('fallo %s revierte identidad y aviso en doble transaccional', async fallo => {
-    const p = almacenamiento(); p.configurar({ inApp: true, push: false }, fallo);
+  it.each(['identidad', 'aviso'])('fallo %s revierte identidad y aviso en doble transaccional', async fallo => {
+    const p = almacenamiento(); p.configurar(null, fallo);
     await expect(p.ejecutar(base)).rejects.toThrow(fallo);
     expect(p.identidades()).toEqual([]); expect(p.filas()).toEqual([]);
-    p.configurar({ inApp: true, push: false }); expect(await p.ejecutar(base)).toBe(true);
+    p.configurar(null); expect(await p.ejecutar(base)).toBe(true);
   });
   it('legacy legítimo consume identidad sin duplicar aviso', async () => {
     const p = almacenamiento(); p.tx.notificacion.findFirst.mockResolvedValueOnce({} as never);

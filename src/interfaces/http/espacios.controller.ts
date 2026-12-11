@@ -1,10 +1,12 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
   Get,
   HttpCode,
   HttpStatus,
+  Header,
   Param,
   Patch,
   Post,
@@ -65,7 +67,7 @@ export class EspaciosController {
     return this.espacios.actualizar(id, usuario.id, dto);
   }
 
-  // RF-06: invitar por correo. Solo ADMINISTRADOR.
+  // RF-06: invitación interna a correo registrado. Solo ADMINISTRADOR, sin SMTP.
   @Post(':id/invitaciones')
   invitar(
     @CurrentUser() usuario: UsuarioAutenticado,
@@ -73,6 +75,12 @@ export class EspaciosController {
     @Body() dto: CrearInvitacionDto,
   ) {
     return this.espacios.invitar(id, usuario.id, dto);
+  }
+
+  @Get(':id/miembros')
+  @Header('Cache-Control', 'private, no-store')
+  listarMiembros(@CurrentUser() usuario: UsuarioAutenticado, @Param('id') id: string, @Query() query: PaginacionDto) {
+    return this.espacios.listarMiembros(id, usuario.id, query);
   }
 
   // RF-07: salir del espacio. Declarada ANTES de ':usuarioId' para que "me" no se capture como id.
@@ -110,6 +118,37 @@ export class EspaciosController {
 @UseGuards(JwtAuthGuard)
 export class InvitacionesController {
   constructor(private readonly espacios: EspaciosService) {}
+
+  @Get('recibidas')
+  @Header('Cache-Control','private, no-store')
+  recibidas(@CurrentUser() usuario: UsuarioAutenticado, @Query() query: PaginacionDto) {
+    return this.espacios.listarInvitacionesPendientes(usuario.id, 'RECIBIDAS', query);
+  }
+
+  @Get('enviadas')
+  @Header('Cache-Control','private, no-store')
+  enviadas(@CurrentUser() usuario: UsuarioAutenticado, @Query() query: PaginacionDto) {
+    return this.espacios.listarInvitacionesPendientes(usuario.id, 'ENVIADAS', query);
+  }
+
+  private sinBody(body:unknown) {
+    if(body!==undefined&&(body===null||typeof body!=='object'||Array.isArray(body)||Object.keys(body).length))
+      throw new BadRequestException('No se admite contenido en el cuerpo');
+  }
+
+  @Post('recibidas/:id/aceptar')
+  @HttpCode(HttpStatus.OK)
+  aceptarPorId(@CurrentUser() usuario: UsuarioAutenticado, @Param('id') id: string, @Body() body:unknown) {
+    this.sinBody(body);
+    return this.espacios.aceptarInvitacionPorId(id, usuario.id);
+  }
+
+  @Post('recibidas/:id/rechazar')
+  @HttpCode(HttpStatus.OK)
+  rechazar(@CurrentUser() usuario: UsuarioAutenticado, @Param('id') id: string, @Body() body:unknown) {
+    this.sinBody(body);
+    return this.espacios.rechazarInvitacion({id}, usuario.id);
+  }
 
   @Post(':token/aceptar')
   @HttpCode(HttpStatus.OK)

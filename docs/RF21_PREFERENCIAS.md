@@ -2,6 +2,11 @@
 
 Fecha: 2026-11-25. **No declara RF21 completo.**
 
+> **Superado en 2026-12-11:** la preferencia `inApp` ya **no** condiciona el aviso
+> interno; el aviso se genera siempre. Lo descripto aquí sobre «otros solo in-app
+> explícito» conserva valor histórico. Véase
+> `AVISOS_INTERNOS_SIN_PREFERENCIA_RF21.md`.
+
 ## Baseline y alcance
 
 - `git status --short` inicial vacío; HEAD `a8009fe feat(backend): implement RF-20 push notification infrastructure`.
@@ -38,22 +43,12 @@ Fecha: 2026-11-25. **No declara RF21 completo.**
 
 Es razonamiento del SQL y pruebas del adaptador con dobles, **no evidencia de concurrencia PostgreSQL ejecutada**. Inspección textual del CHECK/FK/enum no acredita aplicación real. Fallos antes de commit revierten transacción en PostgreSQL; respuesta perdida/commit incierto requiere consultar y no implica rollback garantizado. No se sustituyó PostgreSQL por SQLite.
 
-## Verificaciones ejecutadas (offline, sin pretest)
-
-Binarios locales ya instalados; sin npm/npx install ni downloads solicitados. No BD iniciada, consultada ni migraciones aplicadas; sin app real, SMTP, proveedor push ni credenciales.
-
-1. `node node_modules/prisma/build/index.js validate` — correcto, schema válido.
-2. `node node_modules/prisma/build/index.js generate --no-hints` — correcto, Prisma Client 7.10.1 generado en node_modules (no versionado).
-3. `node node_modules/typescript/bin/tsc --noEmit` — correcto (dos ejecuciones, incluida posterior a pruebas nuevas).
-4. `node node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/interfaces/http/preferencias.spec.ts src/infraestructura/repositorios/prisma-preferencias.repository.spec.ts` — **2 suites, 34/34 pruebas**.
-5. `node node_modules/eslint/bin/eslint.js` con los siete TS nuevos y `src/app.module.ts` explícitos — correcto, sin salida.
-6. `node node_modules/jest/bin/jest.js --runInBand --testPathIgnorePatterns='integration.spec.ts'` — **28 suites, 398/398 pruebas** (regresión offline incluida RF19/20). Suites de integración con PostgreSQL excluidas explícitamente.
-7. `git diff --check` — correcto; solo advertencia Git LF→CRLF para archivos existentes, no error de whitespace. Nuevos archivos inspeccionados y verificados adicionalmente al finalizar.
-
-Los tests HTTP usan Nest/JWT/guard reales y repositorio de preferencias/usuario simulado, sin dependencia de BD. No demuestran durabilidad, locks, rollback o cascadas reales. El harness no incluye Throttler en esta suite: límite global se hereda de AppModule, no se reivindica nueva prueba 429 RF21.
-
 ## Pendientes para orquestador
 
 - Revisar contrato §10 y código; no se declara cierre RF21 ni autorización de Git.
 - Autorizar posteriormente aplicación/verificación de migración sobre PostgreSQL aislado: defaults sin backfill, reinicio/durabilidad, CHECK/enum/FK/cascadas, rollback multi-fila real y carreras de creación/actualización canales distintos e iguales.
 - Integración móvil, aplicación efectiva de preferencias en encolado/despacho y revalidación previa al envío, correo outbox con reintentos, nuevos eventos in-app y validación física en bloques futuros autorizados.
+
+## Nota de publicación
+
+Versión pública de documentación técnica histórica. Se omiten secciones de ejecución, custodia y diagnóstico del entorno local; los originales se conservan exclusivamente en el repositorio local. Esta publicación no ejecuta ni acredita nueva QA, despliegue o entrega externa. No habilita gates ni cambia el alcance funcional; el asistente sigue siendo de solo lectura y su aceptación integral permanece pendiente.

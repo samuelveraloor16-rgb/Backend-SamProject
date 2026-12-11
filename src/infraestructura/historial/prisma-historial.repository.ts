@@ -31,7 +31,7 @@ export class PrismaHistorialRepository implements HistorialRepository {
       if (query.cursor !== undefined && (typeof query.cursor !== 'string' || !query.cursor)) throw new BadRequestException('Cursor inválido');
       const codec = new CursorHistorialCodec(this.config.get<string>('HISTORIAL_CURSOR_SECRET'));
       const scope = JSON.stringify([tipo, id, recurso.espacioId, usuarioId, limite]);
-      const [reloj] = await tx.$queryRaw<{ahora: Date}[]>`SELECT clock_timestamp() AS ahora`;
+      const [reloj] = await tx.$queryRaw<{ahora: Date}[]>`SELECT clock_timestamp() AT TIME ZONE 'UTC' AS ahora`;
       const ahora = reloj!.ahora;
       const cursor = query.cursor ? codec.decode(query.cursor as string, scope) : null;
       const corte = cursor ? new Date(cursor.corte) : ahora;
@@ -41,12 +41,12 @@ export class PrismaHistorialRepository implements HistorialRepository {
       codec.encode({ v: 1, scope, corte: corte.toISOString(), fecha: corte.toISOString(), id: '_' });
       const contexto = tipo === 'TAREA' ? Prisma.sql`r."tareaId" = ${id}`
         : Prisma.sql`(r."proyectoId" = ${id} OR r."proyectoOrigenId" = ${id} OR r."proyectoDestinoId" = ${id})`;
-      const despues = cursor ? Prisma.sql`AND (r."creadoEn", r."id") < ((${new Date(cursor.fecha)}::timestamptz AT TIME ZONE 'UTC'), ${cursor.id})` : Prisma.empty;
+      const despues = cursor ? Prisma.sql`AND (r."creadoEn", r."id") < ((${cursor.fecha}::timestamptz AT TIME ZONE 'UTC'), ${cursor.id})` : Prisma.empty;
       const filas = await tx.$queryRaw<Fila[]>(Prisma.sql`
         SELECT r."id", r."entidad", r."entidadId", r."accion", r."detalle", r."usuarioId", r."actorTipo", r."creadoEn"
         FROM "registro_de_cambios" r
         WHERE r."versionHistorial" = 1 AND r."espacioId" = ${recurso.espacioId} AND ${contexto}
-        AND r."creadoEn" >= (${minimo}::timestamptz AT TIME ZONE 'UTC') AND r."creadoEn" < (${corte}::timestamptz AT TIME ZONE 'UTC') ${despues}
+        AND r."creadoEn" >= (${minimo.toISOString()}::timestamptz AT TIME ZONE 'UTC') AND r."creadoEn" < (${corte.toISOString()}::timestamptz AT TIME ZONE 'UTC') ${despues}
         AND r."entidad" IN ('PROYECTO', 'TAREA') AND r."actorTipo" IN ('USUARIO', 'SISTEMA')
         AND (r."actorTipo" <> 'SISTEMA' OR r."usuarioId" IS NULL)
         AND historial_detalle_valido(r."accion", r."detalle")

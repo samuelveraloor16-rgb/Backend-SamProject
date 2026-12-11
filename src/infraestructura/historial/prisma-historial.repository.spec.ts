@@ -36,7 +36,7 @@ describe('lector historial integrado offline: autorización/paginación y forma 
     expect(p.execute).toHaveBeenCalledTimes(1);
     expect(p.trace[0]).toBe('SELECT pg_advisory_xact_lock(151613)');
     expect(p.trace[1]).toContain('FROM "membresias"');
-    expect(p.trace[2]).toBe('SELECT clock_timestamp() AS ahora');
+    expect(p.trace[2]).toBe("SELECT clock_timestamp() AT TIME ZONE 'UTC' AS ahora");
     expect(p.trace[3]).toContain('FROM "registro_de_cambios"');
   });
   it('recurso borrado/ajeno indistinguible404 antes validación/clave/query', async () => {
@@ -74,6 +74,8 @@ describe('lector historial integrado offline: autorización/paginación y forma 
     await p.repo.listar('TAREA', 't', 'u', { limite: '2', cursor: result.meta.siguienteCursor });
     expect(p.sql().strings.join('?')).toContain('(r."creadoEn", r."id") <');
     expect(p.sql().values).toContain('b');
+    expect(p.sql().values).toContain(fila('b').creadoEn.toISOString());
+    expect(p.sql().values.some(value => value instanceof Date)).toBe(false);
     for (const [tipo, id, user, limite] of [['TAREA', 'otro', 'u', '2'], ['TAREA', 't', 'otro', '2'], ['PROYECTO', 't', 'u', '2'], ['TAREA', 't', 'u', '3']]) {
       await expect(p.repo.listar(tipo as 'TAREA', id!, user!, { limite, cursor: result.meta.siguienteCursor })).rejects.toMatchObject({ status: 400 });
     }
@@ -86,7 +88,7 @@ describe('lector historial integrado offline: autorización/paginación y forma 
     const minimo = new Date(p.ahora.getTime() - 180 * 86400000);
     const cursor = (date: Date) => codec.encode({ v: 1, scope, corte: date.toISOString(), fecha: date.toISOString(), id: 'a' });
     await p.repo.listar('PROYECTO', 'p', 'u', { cursor: cursor(minimo) });
-    expect(p.sql().values).toContainEqual(minimo);
+    expect(p.sql().values).toContain(minimo.toISOString());
     for (const date of [new Date(minimo.getTime() - 1), new Date(p.ahora.getTime() + 1)]) {
       await expect(p.repo.listar('PROYECTO', 'p', 'u', { cursor: cursor(date) })).rejects.toMatchObject({ status: 400 });
     }

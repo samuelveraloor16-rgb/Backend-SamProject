@@ -54,18 +54,18 @@ describe('RF21 correo: identidad y cutover offline', () => {
         const digest = data[0]!.digest;
         const nuevo = !identidades.has(digest); identidades.add(digest); return { count: Number(nuevo) };
       }) },
-      fronteraCorreo: { findUnique: jest.fn().mockResolvedValue({ desde: new Date('2026-11-30T00:00:00Z') }) },
+      $queryRaw: jest.fn().mockResolvedValue([{ desde: new Date('2026-11-30T00:00:00Z') }]),
       preferenciaNotificacion: { findUnique: jest.fn().mockResolvedValue({ correo: true }) },
-      correoOutbox: { create: jest.fn() },
+      $executeRaw: jest.fn(),
     };
     return tx;
   }
   it('identidad propia independiente de tipo; borrado/replay no recrea', async () => {
     const tx = fixture();
     expect(await registrarCorreo(txComo(tx), evento)).toBe(true);
-    tx.correoOutbox.create.mockClear(); // simula desaparición de payload, no tombstone
+    tx.$executeRaw.mockClear(); // simula desaparición de payload, no tombstone
     expect(await registrarCorreo(txComo(tx), { ...evento, tipo: 'COMENTARIO' })).toBe(false);
-    expect(tx.correoOutbox.create).not.toHaveBeenCalled();
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
     expect(identidadCorreo(evento)).not.toContain('u1');
   });
   it.each([null, { correo: false }])('suprimido consume identidad aun habilitado después', async preferencia => {
@@ -73,22 +73,24 @@ describe('RF21 correo: identidad y cutover offline', () => {
     expect(await registrarCorreo(txComo(tx), evento)).toBe(false);
     tx.preferenciaNotificacion.findUnique.mockResolvedValue({ correo: true });
     expect(await registrarCorreo(txComo(tx), evento)).toBe(false);
-    expect(tx.correoOutbox.create).not.toHaveBeenCalled();
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
   });
   it('evento anterior a frontera no usa instante de escaneo ni backfill', async () => {
     const tx = fixture();
     expect(await registrarCorreo(txComo(tx), { ...evento, ocurridoEn: new Date('2020-01-01Z') })).toBe(false);
-    expect(tx.correoOutbox.create).not.toHaveBeenCalled();
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
   });
   it('frontera ausente o fallo persistencia propaga a transacción caller', async () => {
-    const tx = fixture(); tx.fronteraCorreo.findUnique.mockResolvedValue(null);
+    const tx = fixture(); tx.$queryRaw.mockResolvedValue([]);
     await expect(registrarCorreo(txComo(tx), evento)).rejects.toThrow('Frontera');
-    const otro = fixture(); otro.correoOutbox.create.mockRejectedValue(new Error('storage'));
+    const otro = fixture(); otro.$executeRaw.mockRejectedValue(new Error('storage'));
     await expect(registrarCorreo(txComo(otro), evento)).rejects.toThrow('storage');
   });
   it('no snapshot de dirección ni contenido; identidad diferente por usuario', async () => {
     const tx = fixture(); await registrarCorreo(txComo(tx), evento);
-    expect(Object.keys(tx.correoOutbox.create.mock.calls[0][0].data).sort()).toEqual(['comentarioId','digest','ocurridoEn','tareaId','tipo','usuarioId']);
+    const call = (tx.$executeRaw.mock.calls as unknown[][])[0]!;
+    expect((call[0] as TemplateStringsArray).join('?')).toContain('clock_timestamp()');
+    expect(call.slice(1)).toEqual([expect.any(String), 'u1', 't1', 'c1', 'MENCION', evento.ocurridoEn.toISOString()]);
     expect(identidadCorreo(evento)).not.toBe(identidadCorreo({ ...evento, usuarioId: 'u2' }));
   });
 });

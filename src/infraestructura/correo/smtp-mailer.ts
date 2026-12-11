@@ -35,11 +35,11 @@ export class SmtpMailer implements Mailer {
       });
       return true;
     } catch (error) {
-      this.logger.error(
-        `Fallo al enviar correo "${mensaje.asunto}": ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
+      // Respuestas SMTP pueden contener destinatarios, enlaces o credenciales.
+      // Solo registrar una clase acotada; nunca message/response/stack/asunto.
+      const codigo = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
+      const clase = typeof codigo === 'string' && ['ECONNREFUSED', 'ETIMEDOUT', 'ECONNECTION', 'ESOCKET', 'EAUTH', 'EENVELOPE', 'EMESSAGE', 'EDNS', 'ETLS'].includes(codigo) ? codigo : 'SMTP_ERROR';
+      this.logger.error(`No se pudo confirmar el envío SMTP (${clase})`);
       return false;
     }
   }
