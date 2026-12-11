@@ -11,6 +11,9 @@ export const CAPACIDADES_OPERACION_MVP = [
   'plataforma:salud:leer-v2',
   'plataforma:sesion:leer-identificador-v2',
   'plataforma:sesion:renovar-inactividad',
+  'plataforma:espacios:leer-integrantes-v3',
+  'plataforma:proyectos:leer-tareas-v3',
+  'plataforma:ia:leer-consumo-agregado-v3',
 ] as const;
 
 export type CapacidadOperacionMvp = (typeof CAPACIDADES_OPERACION_MVP)[number];

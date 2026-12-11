@@ -20,4 +20,7 @@ export class ConsultasMvpController {
   @Get('espacios') espacios(@Req() req:Request,@Query() q:Record<string,unknown>) {return this.leer('espacios',req,q);}
   @Get('proyectos') proyectos(@Req() req:Request,@Query() q:Record<string,unknown>) {return this.leer('proyectos',req,q);}
   @Get('sistema/estado') salud(@Req() req:Request,@Query() q:Record<string,unknown>) {return this.leer('sistema/estado',req,q);}
+  @Get('integrantes') integrantes(@Req() req:Request,@Query() q:Record<string,unknown>) {return this.leer('integrantes',req,q);}
+  @Get('tareas') tareas(@Req() req:Request,@Query() q:Record<string,unknown>) {return this.leer('tareas',req,q);}
+  @Get('sistema/consumo-ia') consumo(@Req() req:Request,@Query() q:Record<string,unknown>) {return this.leer('sistema/consumo-ia',req,q);}
 }

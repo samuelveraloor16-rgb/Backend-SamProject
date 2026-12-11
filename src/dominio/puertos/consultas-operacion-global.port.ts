@@ -69,7 +69,7 @@ export interface MinimizacionConsultasGlobal {
   /** Conversión exacta/indexable, sin escanear filas. Referencias opacas, no
    * exposición del ID interno ni credencial. El adaptador aislado usa AEAD
    * aleatorizado; no se exige determinismo ni se presume ID público autorizado. */
-  referencia(categoria: 'USUARIO' | 'ESPACIO' | 'PROYECTO', id: string): Promise<string>;
+  referencia(categoria: 'USUARIO' | 'ESPACIO' | 'PROYECTO' | 'TAREA', id: string): Promise<string>;
   idDesdeReferencia(categoria: 'USUARIO' | 'ESPACIO' | 'PROYECTO', referencia: string): Promise<string | null>;
   /** Máscara exacta ***@*** aprobada PROVISIONALMENTE para directorios;
     * nunca correo original. No habilita integración ni custodia por sí sola.

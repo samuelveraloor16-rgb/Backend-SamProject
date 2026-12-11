@@ -5,21 +5,21 @@ import { DEFINICION_STOCK_GLOBAL } from '../../dominio/operacion-global/consulta
 import type { AnilloClavesConsultasGlobal } from '../../dominio/puertos/claves-consultas-global.port';
 import type { CursorConsultasGlobal, EstadoCursorGlobal, MinimizacionConsultasGlobal } from '../../dominio/puertos/consultas-operacion-global.port';
 
-type Categoria = 'USUARIO' | 'ESPACIO' | 'PROYECTO';
+type Categoria = 'USUARIO' | 'ESPACIO' | 'PROYECTO' | 'TAREA';
 type Proposito = 'cursor' | Categoria | 'disponibilidad';
 const ORDEN = 'creadoEn:asc,id:asc';
 const VERSION = 1;
 const MASCARA = '***@***';
 const KID = /^[A-Za-z0-9_-]{1,32}$/;
 const B64 = /^[A-Za-z0-9_-]+$/;
-const PROPOSITOS: readonly Proposito[] = ['cursor', 'USUARIO', 'ESPACIO', 'PROYECTO', 'disponibilidad'];
+const PROPOSITOS: readonly Proposito[] = ['cursor', 'USUARIO', 'ESPACIO', 'PROYECTO', 'TAREA', 'disponibilidad'];
 
 function texto(v: unknown, maximo: number): v is string {
   return typeof v === 'string' && v.length > 0 && Buffer.byteLength(v, 'utf8') <= maximo
     // eslint-disable-next-line no-control-regex -- validación deliberada de texto sin controles
     && !/[\u0000-\u001f\u007f\ud800-\udfff]/u.test(v);
 }
-function categoria(v: unknown): v is Categoria { return v === 'USUARIO' || v === 'ESPACIO' || v === 'PROYECTO'; }
+function categoria(v: unknown): v is Categoria { return v === 'USUARIO' || v === 'ESPACIO' || v === 'PROYECTO' || v === 'TAREA'; }
 function instante(v: unknown): v is number {
   return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v <= 8640000000000000;
 }

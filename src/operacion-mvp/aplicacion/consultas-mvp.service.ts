@@ -9,14 +9,14 @@ import type { CapacidadOperacionMvp, ContextoSolicitudOperacion } from '../domin
 import type { EstadoCursorGlobal } from '../../dominio/puertos/consultas-operacion-global.port';
 import { proteccionConsultasMvp } from '../infraestructura/claves-consultas';
 import { OperacionMvpService } from './operacion-mvp.service';
-import { CAPACIDADES_V2, consultarVersionDos } from './consultas-v2';
+import { CAPACIDADES_V2, CAPACIDADES_V3, consultarVersionDos } from './consultas-v2';
 
 const CAPACIDADES = {
   resumen:'plataforma:resumen:leer', usuarios:'plataforma:usuarios:leer-mascarado',
   espacios:'plataforma:espacios:leer-estructura', proyectos:'plataforma:proyectos:leer-estructura',
   'sistema/estado':'plataforma:salud:leer',
 } as const;
-export type RutaConsultaMvp = keyof typeof CAPACIDADES;
+export type RutaConsultaMvp = keyof typeof CAPACIDADES_V3;
 
 export function entradaHttpConsulta(query: Record<string, unknown>): Record<string, unknown> {
   const entrada = Object.fromEntries(Object.entries(query));
@@ -38,9 +38,12 @@ export class ConsultasMvpService {
     private readonly auth: OperacionMvpService) {}
 
   async consultar(ctx: ContextoSolicitudOperacion, token: string | undefined, ruta: RutaConsultaMvp, query: Record<string, unknown>) {
-    if ('version' in query && query.version !== '2') throw ErrorOperacion.entrada();
-    return this.auth.conLectura(ctx, token, query.version === '2' ? CAPACIDADES_V2[ruta] : CAPACIDADES[ruta], '/api/v1/operacion/'+ruta, async vinculo => {
+    if ('version' in query && query.version !== '2' && query.version !== '3') throw ErrorOperacion.entrada();
+    if (!(ruta in CAPACIDADES) && query.version !== '3') throw ErrorOperacion.entrada();
+    const historica = ruta as keyof typeof CAPACIDADES;
+    return this.auth.conLectura(ctx, token, query.version === '3' ? CAPACIDADES_V3[ruta] : query.version === '2' ? CAPACIDADES_V2[historica] : CAPACIDADES[historica], '/api/v1/operacion/'+ruta, async vinculo => {
       try {
+        if (query.version === '3') return await consultarVersionDos(this.db,ruta,query,vinculo,true);
         if (query.version === '2') return await consultarVersionDos(this.db,ruta,query,vinculo);
         const entrada = entradaHttpConsulta(query);
         const crypto = proteccionConsultasMvp();

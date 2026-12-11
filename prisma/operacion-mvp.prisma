@@ -40,6 +40,8 @@ model Membresia {
 model Proyecto {
   id String @id
   nombre String
+  fechaInicio DateTime?
+  fechaFin DateTime?
   creadoEn DateTime
   espacioId String
   archivado Boolean
@@ -56,9 +58,11 @@ enum EstadoTarea {
   HECHA
 }
 
-// Proyección mínima de RF22: jamás título, descripción, responsable o adjuntos.
+// Proyección lectora; el contenido adicional se selecciona solo en v3 autorizada.
 model Tarea {
   id String @id
+  titulo String
+  creadoEn DateTime
   proyectoId String
   tareaPadreId String?
   estado EstadoTarea

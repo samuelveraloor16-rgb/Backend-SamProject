@@ -18,10 +18,11 @@ describe('Entrada CLI sintética (sin terminal ni BD)', () => {
   });
   it('mapea únicamente números explícitos al menú existente', () => {
     expect(capacidadesCli('1,2,3,4,5')).toEqual(CAPACIDADES_OPERACION_MVP.slice(0,5));
-    expect(capacidadesCli('6,7,8,9,10,11,12')).toEqual(CAPACIDADES_OPERACION_MVP.slice(5));
+    expect(capacidadesCli('6,7,8,9,10,11,12')).toEqual(CAPACIDADES_OPERACION_MVP.slice(5,12));
+    expect(capacidadesCli('13,14,15')).toEqual(CAPACIDADES_OPERACION_MVP.slice(12));
     expect(capacidadesCli(' 2, 4 ')).toEqual([CAPACIDADES_OPERACION_MVP[1],CAPACIDADES_OPERACION_MVP[3]]);
   });
-  it.each(['','*','0','13','1,1','1,','1;2','1 2','01',CAPACIDADES_OPERACION_MVP.join(',')])('rechaza capacidades inválidas %j', valor => {
+  it.each(['','*','0','16','1,1','1,','1;2','1 2','01',CAPACIDADES_OPERACION_MVP.join(',')])('rechaza capacidades inválidas %j', valor => {
     expect(() => capacidadesCli(valor)).toThrow('CAPACIDADES_INVALIDAS');
   });
   it('mantiene política contraseña e identificador sin normalización', () => {
