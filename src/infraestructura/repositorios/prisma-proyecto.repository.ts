@@ -113,6 +113,10 @@ export class PrismaProyectoRepository implements ProyectoRepository {
       include: INCLUDE_MIEMBROS,
     });
     await appendHistorial(tx, { entidad: 'PROYECTO', entidadId: p.id, proyectoId: p.id, espacioId: datos.espacioId, usuarioId }, 'CREADO');
+    for (const titulo of datos.titulosIniciales ?? []) {
+      const tarea = await tx.tarea.create({ data: { titulo, proyectoId: p.id } });
+      await appendHistorial(tx, { entidad: 'TAREA', entidadId: tarea.id, tareaId: tarea.id, proyectoId: p.id, espacioId: datos.espacioId, usuarioId }, 'CREADO');
+    }
     return aProyectoConMiembros(p as ProyectoConFilas);
     });
   }

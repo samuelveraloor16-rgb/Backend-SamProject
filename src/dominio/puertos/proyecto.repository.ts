@@ -36,6 +36,7 @@ export interface DatosCrearProyecto {
   fechaFin?: Date | null;
   espacioId: string;
   miembrosIds: string[]; // creador ya incluido
+  titulosIniciales?: readonly string[];
 }
 
 export interface DatosActualizarProyecto {

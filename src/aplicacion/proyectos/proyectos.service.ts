@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Inject,
   Injectable,
   NotFoundException,
@@ -17,6 +18,7 @@ import {
 import { asegurarAdministrador, asegurarMiembro } from '../comun/acceso-espacio';
 import { calcularProgreso, type ResumenProgreso } from '../../dominio/metricas/progreso';
 import { envelope, paginarEnMemoria, type Envelope } from '../comun/paginacion';
+import { buscarPlantilla, catalogoPlantillas, VERSION_CATALOGO } from './catalogo-plantillas';
 import {
   ArchivarProyectoDto,
   ActualizarProyectoDto,
@@ -69,6 +71,10 @@ export class ProyectosService {
     @Inject(ESPACIO_REPOSITORY) private readonly espacios: EspacioRepository,
   ) {}
 
+  catalogoPlantillas() {
+    return catalogoPlantillas();
+  }
+
   private async progresoDe(proyectoId: string): Promise<ResumenProgreso> {
     return calcularProgreso(await this.proyectos.tareasContables(proyectoId));
   }
@@ -100,6 +106,14 @@ export class ProyectosService {
     dto: CrearProyectoDto,
   ): Promise<ProyectoPublico> {
     await asegurarMiembro(this.espacios, espacioId, usuarioId);
+    let titulosIniciales: readonly string[] | undefined;
+    if (dto.plantillaId !== undefined || dto.plantillaVersion !== undefined) {
+      if (!dto.plantillaId || !dto.plantillaVersion) throw new BadRequestException('Se requieren plantillaId y plantillaVersion');
+      if (dto.plantillaVersion !== VERSION_CATALOGO) throw new ConflictException('El catálogo cambió; actualiza la previsualización antes de crear el proyecto');
+      const plantilla = buscarPlantilla(dto.plantillaId);
+      if (!plantilla) throw new BadRequestException('Plantilla desconocida');
+      titulosIniciales = plantilla.tareas;
+    }
     const nombre = dto.nombre?.trim();
     if (!nombre) {
       throw new BadRequestException('El nombre del proyecto no puede estar vacío');
@@ -118,6 +132,7 @@ export class ProyectosService {
       fechaFin,
       espacioId,
       miembrosIds,
+      ...(titulosIniciales ? { titulosIniciales } : {}),
     }, usuarioId);
     return this.publicoDe(creado);
   }

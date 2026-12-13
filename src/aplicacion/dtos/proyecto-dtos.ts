@@ -54,6 +54,18 @@ export class CrearProyectoDto {
   @ArrayMaxSize(500)
   @IsString({ each: true })
   miembros?: string[];
+
+  @ValidateIf((_o, value: unknown) => value !== undefined)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  plantillaId?: string;
+
+  @ValidateIf((_o, value: unknown) => value !== undefined)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(64)
+  plantillaVersion?: string;
 }
 
 export class ActualizarProyectoDto {

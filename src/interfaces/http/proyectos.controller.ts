@@ -26,6 +26,11 @@ import { CurrentUser, type UsuarioAutenticado } from './current-user.decorator';
 export class ProyectosController {
   constructor(private readonly proyectos: ProyectosService) {}
 
+  @Get('plantillas-proyectos')
+  catalogoPlantillas() {
+    return this.proyectos.catalogoPlantillas();
+  }
+
   // RF-09: listado de proyectos del espacio (la Bandeja NO aparece aquí).
   @Get('espacios/:espacioId/proyectos')
   listar(

@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ProyectosService } from './proyectos.service';
+import { catalogoPlantillas } from './catalogo-plantillas';
 import {
   PROYECTO_REPOSITORY,
   type ProyectoRepository,
@@ -80,6 +81,27 @@ describe('ProyectosService', () => {
   });
 
   describe('crear (RF-09/RF-10)', () => {
+    it.each(catalogoPlantillas().plantillas)('usa exactamente la vista previa de $id', async (plantilla) => {
+      proyectos.filtrarIdsMiembrosDelEspacio.mockResolvedValue(['user-1']);
+      proyectos.crear.mockResolvedValue(proyecto());
+      await service.crear('esp-1', 'user-1', { nombre: 'X', plantillaId: plantilla.id, plantillaVersion: catalogoPlantillas().version });
+      expect(proyectos.crear).toHaveBeenCalledWith(expect.objectContaining({ titulosIniciales: plantilla.tareas, miembrosIds: ['user-1'] }), 'user-1');
+    });
+
+    it('rechaza versión obsoleta y pares incompletos sin escribir', async () => {
+      await expect(service.crear('esp-1', 'user-1', { nombre: 'X', plantillaId: 'tesis', plantillaVersion: 'antigua' })).rejects.toMatchObject({ status: 409 });
+      await expect(service.crear('esp-1', 'user-1', { nombre: 'X', plantillaId: 'tesis' })).rejects.toBeInstanceOf(BadRequestException);
+      await expect(service.crear('esp-1', 'user-1', { nombre: 'X', plantillaId: 'otra', plantillaVersion: catalogoPlantillas().version })).rejects.toBeInstanceOf(BadRequestException);
+      expect(proyectos.crear).not.toHaveBeenCalled();
+    });
+
+    it('rechaza membresía revocada y miembros ajenos antes de crear', async () => {
+      espacios.obtenerMembresia.mockResolvedValueOnce(null);
+      await expect(service.crear('esp-1', 'user-1', { nombre: 'X', plantillaId: 'tesis', plantillaVersion: catalogoPlantillas().version })).rejects.toBeInstanceOf(NotFoundException);
+      proyectos.filtrarIdsMiembrosDelEspacio.mockResolvedValue(['user-1']);
+      await expect(service.crear('esp-1', 'user-1', { nombre: 'X', miembros: ['ajeno'], plantillaId: 'tesis', plantillaVersion: catalogoPlantillas().version })).rejects.toBeInstanceOf(BadRequestException);
+      expect(proyectos.crear).not.toHaveBeenCalled();
+    });
     it('crea el proyecto con el creador como miembro y progreso 0', async () => {
       proyectos.filtrarIdsMiembrosDelEspacio.mockResolvedValue(['user-1']);
       proyectos.crear.mockResolvedValue(proyecto());
