@@ -36,7 +36,7 @@ describe('RF22 HTTP offline con JWT real y puerto doble (sin AppModule/BD/schedu
   it.each(['miembro', 'admin'])('200 bare %s con referencia backend y sin otros campos', async usuario => {
     const desde = Date.now();
     const r = await request(app.getHttpServer()).get(url).set('Authorization', token(usuario)).expect(200);
-    expect(r.body).toEqual({ proyectoId: 'p1', calculadoEn: expect.any(String), total: 0, hechas: 0, pendientes: 0, enCurso: 0, vencidas: 0, progreso: 0, trabajoPendiente: 0, ritmo: { disponible: false, motivo: 'COBERTURA_NO_ACREDITADA' } });
+    expect(r.body).toEqual({ proyectoId: 'p1', calculadoEn: expect.any(String), total: 0, hechas: 0, pendientes: 0, enCurso: 0, vencidas: 0, progreso: 0, tareasPrincipales: 0, subtareas: 0, trabajoPendiente: 0, ritmo: { disponible: false, motivo: 'COBERTURA_NO_ACREDITADA' } });
     expect(Date.parse(r.body.calculadoEn)).toBeGreaterThanOrEqual(desde);
     expect(Date.parse(r.body.calculadoEn)).toBeLessThanOrEqual(Date.now());
     expect(leer).toHaveBeenCalledWith('p1', usuario);

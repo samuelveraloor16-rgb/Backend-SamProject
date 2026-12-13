@@ -4,6 +4,15 @@
 export interface TareaContable {
   estado: 'PENDIENTE' | 'EN_CURSO' | 'HECHA';
   fechaLimite: Date | null;
+  /** Partición aditiva de §11: `null`/ausente = tarea de nivel superior; con valor = subtarea.
+   * Solo alimenta `tareasPrincipales`/`subtareas`; nunca altera `calcularProgreso` ni `total`. */
+  tareaPadreId?: string | null;
+}
+
+/** Campos aditivos de §11 (aditiva v1.8.1): partición de la MISMA población RF11. */
+export interface ParticionTareasContables {
+  tareasPrincipales: number;
+  subtareas: number;
 }
 
 export interface ResumenProgreso {
@@ -52,4 +61,23 @@ export function calcularProgreso(
   }
   const progreso = total === 0 ? 0 : Math.round((hechas / total) * 1000) / 10;
   return { total, hechas, pendientes, enCurso, vencidas, progreso };
+}
+
+/**
+ * §11 aditiva v1.8.1 — partición de la MISMA colección contable ya seleccionada:
+ * no añade consultas ni cuenta subtareas por separado. Una fila sin `tareaPadreId`
+ * es tarea de nivel superior contable (sin subtareas); con valor, es subtarea.
+ * Invariante: `tareasPrincipales + subtareas === contables.length === total`.
+ * No decide la elegibilidad contable (eso es la selección RF11); solo la particiona.
+ */
+export function particionTareasContables(
+  contables: readonly TareaContable[],
+): ParticionTareasContables {
+  let tareasPrincipales = 0;
+  let subtareas = 0;
+  for (const t of contables) {
+    if (t.tareaPadreId == null) tareasPrincipales += 1;
+    else subtareas += 1;
+  }
+  return { tareasPrincipales, subtareas };
 }

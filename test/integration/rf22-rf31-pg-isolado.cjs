@@ -1,7 +1,7 @@
-/** RF22/31: solo export limpio metricas-src + clúster QA conocido. Sin AppModule,
- * workers/proveedores/SMTP, datos reales ni cambios en clientes. Transporte TS real
- * móvil y transporte HTTP genérico AdminWeb; configuración/token QA. No acredita
- * wrapper RF31, gate administrativo web ni UI de ninguno de los clientes.
+/** RF22/31 histórico: solo export limpio metricas-src + clúster QA conocido. Sin AppModule,
+ * workers/proveedores/SMTP, datos reales ni cambios en clientes. Transporte TS real móvil;
+ * el cliente AdminWeb individual por espacio (RF31) fue retirado y no forma parte de esta
+ * comparación. Configuración/token QA. No acredita AdminWeb global ni UI de ningún cliente.
  * Distintas peticiones tienen cortes distintos: se compara población estable, no MVCC común.
  */
 const { test, before, after } = require('node:test');
@@ -36,10 +36,16 @@ const repo = new PrismaMetricasRepository(prisma);
 const secret = crypto.randomBytes(32).toString('hex');
 const run = crypto.randomBytes(8).toString('hex');
 let app, base, actor, member, outsider, space, project, parent, children, tokens, bearer;
-let movil, web;
+let movil;
 const hashes = {};
-const fields = ['total', 'hechas', 'pendientes', 'enCurso', 'trabajoPendiente', 'vencidas', 'progreso', 'ritmo'];
+const fields = ['total', 'hechas', 'pendientes', 'enCurso', 'trabajoPendiente', 'vencidas', 'progreso', 'tareasPrincipales', 'subtareas', 'ritmo'];
 const counts = value => Object.fromEntries(fields.map(k => [k, value[k]]));
+/** §11 aditiva v1.8.1: la partición siempre recompone `total`; nunca se acepta doble conteo. */
+const invariante = value => {
+  assert.equal(value.tareasPrincipales + value.subtareas, value.total, 'tareasPrincipales + subtareas != total');
+  assert.ok(Number.isInteger(value.tareasPrincipales) && value.tareasPrincipales >= 0);
+  assert.ok(Number.isInteger(value.subtareas) && value.subtareas >= 0);
+};
 const plain = value => JSON.parse(JSON.stringify(value));
 function cliente(folder, kind) {
   const cache = new Map();
@@ -101,11 +107,8 @@ before(async () => {
   await app.listen(0, '127.0.0.1'); // Puerto efímero exclusivo; nunca sustituye al host activo.
   base = `http://127.0.0.1:${app.getHttpServer().address().port}/api/v1`;
   const mobileRoot = process.env.RF22_MOBILE_ROOT;
-  const webRoot = process.env.RF22_WEB_ROOT;
   assert.equal(path.basename(mobileRoot), 'Frontend-SamProject');
-  assert.equal(path.basename(webRoot), 'AdminWeb-SamProject');
   movil = cliente(mobileRoot, 'movil')('metricas');
-  web = cliente(webRoot, 'web')('client');
 });
 after(async () => {
   if (app) await app.close();
@@ -116,14 +119,14 @@ test('SQL contables + Nest/JWT + clientes TS reales conservan cifras en fixture 
   const rows = await prisma.$queryRaw`SELECT estado FROM tareas t WHERE t."proyectoId"=${project.id} AND NOT EXISTS (SELECT 1 FROM tareas h WHERE h."tareaPadreId"=t.id)`;
   assert.equal(rows.length, 3);
   const mobile = movil.validarMetricas(await movil.obtenerMetricasProyecto(project.id, bearer), project.id);
-  const admin = await web.request(`/proyectos/${project.id}/metricas`);
   const canonical = await app.get(MetricasService).obtener(project.id, actor.id);
   const [clock] = await prisma.$queryRaw`SELECT extract(epoch from clock_timestamp())*1000 AS ms`;
   assert.ok(Math.abs(Number(clock.ms) - Date.parse(mobile.calculadoEn)) < 10000, 'Corte UTC corresponde a reloj BD');
   const expected = { total: 3, hechas: 1, pendientes: 1, enCurso: 1, trabajoPendiente: 2, vencidas: 2, progreso: 33.3,
+    tareasPrincipales: 0, subtareas: 3,
     ritmo: { disponible: false, motivo: 'COBERTURA_NO_ACREDITADA' } };
-  for (const value of [mobile, admin, canonical]) assert.deepEqual(plain(counts(value)), expected);
-  assert.equal(typeof mobile.calculadoEn, 'string'); assert.equal(typeof admin.calculadoEn, 'string');
+  for (const value of [mobile, canonical]) { assert.deepEqual(plain(counts(value)), expected); invariante(value); }
+  assert.equal(typeof mobile.calculadoEn, 'string');
   console.log(JSON.stringify({ ejemploQA: expected, cortesIndependientes: true }));
 });
 test('roles actuales móvil: MIEMBRO200 sin ProyectoMiembro; ajeno404; sinJWT401; reloj/filtros ajenos400', async () => {
@@ -148,7 +151,9 @@ test('RF15 límites antes/igual/después de inicio local, null y HECHA, no venci
     ]) created.push(await prisma.tarea.create({ data: { proyectoId: project.id, titulo: 'QA límite', estado, fechaLimite } }));
     const m = await (await get()).json();
     assert.deepEqual(counts(m), { total: 8, hechas: 2, pendientes: 5, enCurso: 1, trabajoPendiente: 6, vencidas: 3, progreso: 25,
+      tareasPrincipales: 5, subtareas: 3,
       ritmo: { disponible: false, motivo: 'COBERTURA_NO_ACREDITADA' } });
+    invariante(m);
   } finally { await prisma.tarea.deleteMany({ where: { id: { in: created.map(t => t.id) } } }); }
 });
 test('revocación de membresía actual deniega próxima lectura aunque el JWT siga vigente', async () => {
@@ -164,7 +169,15 @@ test('archivo conserva conteos; eliminado lógico oculta; vacío no inventa ritm
   await prisma.proyecto.update({ where: { id: project.id }, data: { eliminadoEn: null, archivado: false } });
   const empty = await prisma.proyecto.create({ data: { nombre: 'QA vacío', espacioId: space.id } });
   const m = await (await get(empty.id)).json();
-  assert.deepEqual(counts(m), { total: 0, hechas: 0, pendientes: 0, enCurso: 0, trabajoPendiente: 0, vencidas: 0, progreso: 0, ritmo: { disponible: false, motivo: 'COBERTURA_NO_ACREDITADA' } });
+  assert.deepEqual(counts(m), { total: 0, hechas: 0, pendientes: 0, enCurso: 0, trabajoPendiente: 0, vencidas: 0, progreso: 0, tareasPrincipales: 0, subtareas: 0, ritmo: { disponible: false, motivo: 'COBERTURA_NO_ACREDITADA' } });
+  invariante(m);
+  invariante(before);
+  // Bandeja de entrada: proyecto no eliminable con flag real; misma población/partición.
+  const bandeja = await prisma.proyecto.create({ data: { nombre: 'QA bandeja', espacioId: space.id, esBandejaDeEntrada: true } });
+  await prisma.tarea.create({ data: { proyectoId: bandeja.id, titulo: 'QA bandeja simple' } });
+  const b = await (await get(bandeja.id)).json();
+  assert.deepEqual(counts(b), { total: 1, hechas: 0, pendientes: 1, enCurso: 0, trabajoPendiente: 1, vencidas: 0, progreso: 0, tareasPrincipales: 1, subtareas: 0, ritmo: { disponible: false, motivo: 'COBERTURA_NO_ACREDITADA' } });
+  invariante(b);
 });
 test('histograma interno UTC: ventana [inicio,corte), FINALIZADA contable, sin joins actuales; ritmo público protegido', async () => {
   const initial = await repo.leerInstantaneaVisible(project.id, actor.id);
@@ -202,5 +215,6 @@ test('histograma interno UTC: ventana [inicio,corte), FINALIZADA contable, sin j
 test('última subtarea eliminada vuelve contable al padre, sin doble conteo', async () => {
   await prisma.tarea.deleteMany({ where: { tareaPadreId: parent.id } });
   const m = await (await get()).json();
-  assert.deepEqual(counts(m), { total: 1, hechas: 1, pendientes: 0, enCurso: 0, trabajoPendiente: 0, vencidas: 0, progreso: 100, ritmo: { disponible: false, motivo: 'COBERTURA_NO_ACREDITADA' } });
+  assert.deepEqual(counts(m), { total: 1, hechas: 1, pendientes: 0, enCurso: 0, trabajoPendiente: 0, vencidas: 0, progreso: 100, tareasPrincipales: 1, subtareas: 0, ritmo: { disponible: false, motivo: 'COBERTURA_NO_ACREDITADA' } });
+  invariante(m);
 });

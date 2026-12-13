@@ -71,7 +71,8 @@ describe('16B adaptadores y composición (dobles contractuales, NO evidencia Pos
     const r = await tool.ejecutar({ proyectoId: 'p1' });
     expect(r).toEqual({ ok: true, datos: { proyectoId: 'p1', calculadoEn: corte.toISOString(),
       metricas: { proyectoId: 'p1', calculadoEn: corte.toISOString(), total: 2, hechas: 1, pendientes: 1,
-        enCurso: 0, trabajoPendiente: 1, vencidas: 0, progreso: 50, ritmo: { disponible: false, motivo: 'COBERTURA_NO_ACREDITADA' } },
+        enCurso: 0, trabajoPendiente: 1, vencidas: 0, progreso: 50, tareasPrincipales: 2, subtareas: 0,
+        ritmo: { disponible: false, motivo: 'COBERTURA_NO_ACREDITADA' } },
       fechas: { fechaInicio: null, fechaFin: corte.toISOString() }, miembros: [{ id: 'vigente', nombre: 'Nombre actual' }] } });
     expect(transaction).toHaveBeenCalledTimes(1); expect(snapshotFind).toHaveBeenCalledTimes(1);
     expect(miembrosFind).toHaveBeenCalledTimes(1); expect(rootFind).toHaveBeenCalledTimes(2);

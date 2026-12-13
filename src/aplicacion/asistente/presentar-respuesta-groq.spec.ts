@@ -15,7 +15,8 @@ const meta = { pagina: 1, tamanoPagina: 5, total: 1, totalPaginas: 1 };
 const fixtures: Record<NombreTool17A, unknown> = {
   obtener_resumen_proyecto: { proyectoId: 'id-interno-proyecto', calculadoEn: corte,
     metricas: { proyectoId: 'id-interno-proyecto', calculadoEn: corte, total: 3, hechas: 1, pendientes: 1,
-      enCurso: 1, trabajoPendiente: 2, vencidas: 0, progreso: 33.3, ritmo: { disponible: false, motivo: 'COBERTURA_NO_ACREDITADA' } },
+      enCurso: 1, trabajoPendiente: 2, vencidas: 0, progreso: 33.3, tareasPrincipales: 3, subtareas: 0,
+      ritmo: { disponible: false, motivo: 'COBERTURA_NO_ACREDITADA' } },
     fechas: { fechaInicio: null, fechaFin: corte }, miembros: [{ id: 'id-interno-persona', nombre: 'Persona sintética' }] },
   listar_tareas: { datos: [tarea], meta },
   proximos_vencimientos: { datos: [tarea], meta, calculadoEn: corte,

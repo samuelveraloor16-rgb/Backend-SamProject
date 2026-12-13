@@ -37,7 +37,7 @@ describe('16B resumen interno (dobles, sin PostgreSQL)', () => {
     const r = await tool.ejecutar(args);
     expect(r).toEqual({ ok: true, datos: { proyectoId, calculadoEn: corte.toISOString(),
       metricas: { proyectoId, calculadoEn: corte.toISOString(), total: 3, hechas: 1, pendientes: 1,
-        enCurso: 1, trabajoPendiente: 2, vencidas: 1, progreso: 33.3,
+        enCurso: 1, trabajoPendiente: 2, vencidas: 1, progreso: 33.3, tareasPrincipales: 3, subtareas: 0,
         ritmo: { disponible: false, motivo: 'COBERTURA_NO_ACREDITADA' } },
       fechas: { fechaInicio: null, fechaFin: '2026-12-31T00:00:00.000Z' }, miembros: [{ id: 'u2', nombre: 'Actual' }] } });
     expect(leer).toHaveBeenCalledTimes(1);
@@ -155,7 +155,7 @@ describe('16B resumen interno (dobles, sin PostgreSQL)', () => {
     expect(leer.mock.calls).toEqual([[proyectoId, 'servidor']]);
     expect(generar).toHaveBeenCalledWith({ proyecto: instantanea().proyecto,
       metricas: { proyectoId, calculadoEn: corte, total: 3, hechas: 1, pendientes: 1,
-        enCurso: 1, trabajoPendiente: 2, vencidas: 1, progreso: 33.3,
+        enCurso: 1, trabajoPendiente: 2, vencidas: 1, progreso: 33.3, tareasPrincipales: 3, subtareas: 0,
         ritmo: { disponible: false, motivo: 'COBERTURA_NO_ACREDITADA' } } }, 'csv');
   });
   it('recurso desaparecido en snapshot equivale a ajeno', async () => {

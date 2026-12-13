@@ -86,7 +86,7 @@ describe('Retirada exclusiva AdminWeb por espacio', () => {
   it('conserva el DTO y cálculo canónico móvil sin agregar métricas globales', async () => {
     const r = await enviar(app, '/proyectos/p/metricas', auth);
     expect(r.body).toEqual({ proyectoId: 'p', calculadoEn: '2026-01-01T00:00:00.000Z', total: 0,
-      hechas: 0, pendientes: 0, enCurso: 0, vencidas: 0, progreso: 0, trabajoPendiente: 0,
+      hechas: 0, pendientes: 0, enCurso: 0, vencidas: 0, progreso: 0, tareasPrincipales: 0, subtareas: 0, trabajoPendiente: 0,
       ritmo: { disponible: false, motivo: 'COBERTURA_NO_ACREDITADA' } });
     expect(leer).toHaveBeenCalledWith('p', 'miembro');
   });

@@ -23,7 +23,9 @@ const indisponible = obj({ disponible: { type: 'boolean', const: false }, motivo
 const camposTarea = { id: texto, titulo: texto, estado, prioridad, fechaLimite: nullable(fecha), proyectoId: texto,
   tareaPadreId: nullable(texto), responsable: nullable(miembro), vencida: bool };
 const metricas = obj({ proyectoId: texto, calculadoEn: fecha, total: num, hechas: num, pendientes: num, enCurso: num,
-  trabajoPendiente: num, vencidas: num, progreso: { type: 'number', minimum: 0, maximum: 100 }, ritmo: indisponible });
+  trabajoPendiente: num, vencidas: num, progreso: { type: 'number', minimum: 0, maximum: 100 },
+  // §11 aditiva v1.8.1: partición de presentación de la MISMA población; el modelo no la calcula.
+  tareasPrincipales: num, subtareas: num, ritmo: indisponible });
 const cantidad = { countsPendientes: num, vencidas: num };
 
 /** Única definición17A; argumentos con defaults informativos, ejecutores16B–F siguen validando/aplicándolos. */

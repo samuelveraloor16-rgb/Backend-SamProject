@@ -1,5 +1,5 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { calcularProgreso } from '../../dominio/metricas/progreso';
+import { calcularProgreso, particionTareasContables } from '../../dominio/metricas/progreso';
 import { METRICAS_REPOSITORY, type MetricasRepository } from '../../dominio/puertos/metricas.repository';
 import { calcularRitmoSemanal } from '../../dominio/metricas/ritmo-semanal';
 import type { TareaContable } from '../../dominio/metricas/progreso';
@@ -45,6 +45,8 @@ export class MetricasService {
       proyectoId,
       calculadoEn,
       ...resumen,
+      // §11 aditiva v1.8.1: misma instantánea, misma colección y mismo corte que `total`.
+      ...particionTareasContables(contables),
       trabajoPendiente: resumen.pendientes + resumen.enCurso,
       ritmo: calcularRitmoSemanal(calculadoEn, instantanea.historial),
     };

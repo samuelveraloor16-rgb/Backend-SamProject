@@ -32,10 +32,12 @@ describe('RF22 repositorio y servicio (dobles, no SQL ni concurrencia real)', ()
       (p.espacioId === 'e1' && ['miembro', 'admin'].includes(where.espacio.membresias.some.usuarioId)) ||
       (p.espacioId === 'e2' && where.espacio.membresias.some.usuarioId === 'otro')
     )) ?? null);
-    findMany = jest.fn(async ({ where }) => {
+    findMany = jest.fn(async ({ where, select }) => {
       expect(where).toEqual({ proyectoId: expect.any(String), subtareas: { none: {} } });
+      // Una sola sentencia con la partición en el mismo select: sin segunda consulta/N+1.
+      expect(select).toEqual({ estado: true, fechaLimite: true, tareaPadreId: true });
       return tareas.filter(t => t.proyectoId === where.proyectoId && !tareas.some(h => h.tareaPadreId === t.id))
-        .map(({ estado, fechaLimite }) => ({ estado, fechaLimite }));
+        .map(({ estado, fechaLimite, tareaPadreId }) => ({ estado, fechaLimite, tareaPadreId }));
     });
     const tx = { proyecto: { findFirst }, tarea: { findMany },
       $queryRaw: jest.fn(async (sql: TemplateStringsArray) => sql.join('').includes('statement_timestamp') ? [{ corte: new Date() }] : []),
@@ -68,7 +70,7 @@ describe('RF22 repositorio y servicio (dobles, no SQL ni concurrencia real)', ()
   });
 
   it('vacío, corte backend y selección única dentro de transacción', async () => {
-    expect(await service.obtener('p1', 'miembro')).toEqual({ proyectoId: 'p1', calculadoEn: ahora, ...calcularProgreso([], ahora), trabajoPendiente: 0, ritmo: { disponible: false, motivo: 'COBERTURA_NO_ACREDITADA' } });
+    expect(await service.obtener('p1', 'miembro')).toEqual({ proyectoId: 'p1', calculadoEn: ahora, ...calcularProgreso([], ahora), tareasPrincipales: 0, subtareas: 0, trabajoPendiente: 0, ritmo: { disponible: false, motivo: 'COBERTURA_NO_ACREDITADA' } });
     expect(transaction).toHaveBeenCalledTimes(1);
     expect(findFirst).toHaveBeenCalledWith({ where: { id: 'p1', eliminadoEn: null, espacio: { membresias: { some: { usuarioId: 'miembro' } } } }, select: { id: true, nombre: true } });
     expect(findMany).toHaveBeenCalledTimes(1);
@@ -90,6 +92,21 @@ describe('RF22 repositorio y servicio (dobles, no SQL ni concurrencia real)', ()
     expect(await service.obtener('p1', 'miembro')).toMatchObject({ progreso: 66.7 });
     tareas[1]!.estado = 'PENDIENTE'; // reapertura, no depende de fechaFinalizacion
     expect(await service.obtener('p1', 'miembro')).toMatchObject({ hechas: 1, pendientes: 2, progreso: 33.3 });
+  });
+  it('§11 aditiva: partición de la misma colección con una sola sentencia, padre excluido sin doble conteo', async () => {
+    tareas = [fila('padre', 'HECHA'), fila('s1', 'HECHA', 'padre'), fila('s2', 'EN_CURSO', 'padre'),
+      fila('simple', 'PENDIENTE'), fila('s3', 'PENDIENTE', 'otro-padre')];
+    const r = await service.obtener('p1', 'miembro');
+    expect(r).toMatchObject({ total: 4, tareasPrincipales: 1, subtareas: 3, progreso: 25 });
+    expect(r.tareasPrincipales + r.subtareas).toBe(r.total);
+    expect(findMany).toHaveBeenCalledTimes(1); // ni segunda consulta ni N+1 por fila
+    // La población no depende de flags de proyecto (archivado/bandeja): el doble los ignora
+    // y la selección sigue siendo proyectoId + hojas. Archivado/Bandeja reales se cubren en QA PG.
+    expect(findMany.mock.calls[0]![0].where).toEqual({ proyectoId: 'p1', subtareas: { none: {} } });
+    tareas = [];
+    expect(await service.obtener('p1', 'miembro')).toEqual({ proyectoId: 'p1', calculadoEn: ahora,
+      ...calcularProgreso([], ahora), tareasPrincipales: 0, subtareas: 0, trabajoPendiente: 0,
+      ritmo: { disponible: false, motivo: 'COBERTURA_NO_ACREDITADA' } });
   });
   it('RF15 antes/igual/después/null/hechas, no instante exacto', async () => {
     const inicio = inicioDelDia(ahora).getTime();
@@ -114,9 +131,9 @@ describe('RF22 repositorio y servicio (dobles, no SQL ni concurrencia real)', ()
   });
   it('borrado última subtarea incorpora padre; movimiento cambia ambos proyectos', async () => {
     tareas = [fila('padre', 'HECHA'), fila('hijo', 'PENDIENTE', 'padre')];
-    expect(await service.obtener('p1', 'miembro')).toMatchObject({ total: 1, progreso: 0 });
+    expect(await service.obtener('p1', 'miembro')).toMatchObject({ total: 1, progreso: 0, tareasPrincipales: 0, subtareas: 1 });
     tareas.pop();
-    expect(await service.obtener('p1', 'miembro')).toMatchObject({ total: 1, progreso: 100 });
+    expect(await service.obtener('p1', 'miembro')).toMatchObject({ total: 1, progreso: 100, tareasPrincipales: 1, subtareas: 0 });
     tareas.push(fila('hijo', 'PENDIENTE', 'padre'));
     tareas.forEach(t => { t.proyectoId = 'destino'; });
     expect(await service.obtener('p1', 'miembro')).toMatchObject({ total: 0 });

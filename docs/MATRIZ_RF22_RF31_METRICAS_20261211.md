@@ -64,17 +64,38 @@ exige una frontera específica servidor. `/operacion` global no sustituye RF29/3
   ProyectoMiembro; respuesta bare, sin paginación/filtros/query/body ajeno.
   401 sin sesión,404 ajeno/inexistente/eliminado,400 query no admitida.
 - Campos: proyectoId, calculadoEn, total, hechas, pendientes, enCurso,
-  trabajoPendiente, vencidas, progreso y ritmo. No nombres nuevos ni renombrados.
+  trabajoPendiente, vencidas, progreso, tareasPrincipales, subtareas y ritmo.
+  Los dos campos de partición son aditivos (§11 v1.8.1, 2026-12-13); no renombran
+  ni retiran campos previos. Véase `RF22_PARTICION_PRINCIPALES_SUBTAREAS_20261213.md`.
 
 Ejemplo sintético QA,4 filas físicas (padre HECHA + tres hijos),3 contables:
 
 ```json
-{"total":3,"hechas":1,"pendientes":1,"enCurso":1,"trabajoPendiente":2,"vencidas":2,"progreso":33.3,"ritmo":{"disponible":false,"motivo":"COBERTURA_NO_ACREDITADA"}}
+{"total":3,"hechas":1,"pendientes":1,"enCurso":1,"trabajoPendiente":2,"vencidas":2,"progreso":33.3,"tareasPrincipales":0,"subtareas":3,"ritmo":{"disponible":false,"motivo":"COBERTURA_NO_ACREDITADA"}}
 ```
 
 Con límites de fecha (antes/igual/después de inicio local, null y HECHA),8
-contables: hechas2, pendientes5, enCurso1, trabajoPendiente6, vencidas3, progreso25.
+contables: hechas2, pendientes5, enCurso1, trabajoPendiente6, vencidas3, progreso25,
+tareasPrincipales5, subtareas3.
 Vacío: todos0, pero ritmo indisponible, **no promedio0 inventado**.
+
+## Extensión aditiva §11 v1.8.1 (2026-12-13)
+
+Autorizada por el propietario para distinguir principales y subtareas sin duplicar
+el padre. `tareasPrincipales` cuenta únicamente hojas de nivel superior
+(`tareaPadreId` nulo) y `subtareas` cuenta hojas hijas, sobre la misma población
+RF11 (`subtareas: { none: {} }`) y la misma instantánea/corte. Invariante probada:
+`tareasPrincipales + subtareas = total`. Un padre con subtareas no entra en ninguno
+de los dos campos.
+
+**No es** la cantidad de tareas principales físicas: el padre con subtareas queda
+excluido del denominador. Si una etiqueta lo muestra, debe decir «principales sin
+subtareas». Los clientes no deben sumar listados paginados para reconstruirlo.
+
+Una sola sentencia con `tareaPadreId` en el `select`; sin consulta extra, sin
+cambio de fórmula, permisos, errores ni paginación. El asistente amplía su esquema
+de forma aditiva; AdminWeb global no consume esta ruta. Evidencia y límites en
+`RF22_PARTICION_PRINCIPALES_SUBTAREAS_20261213.md`.
 
 ## Nota de publicación
 
