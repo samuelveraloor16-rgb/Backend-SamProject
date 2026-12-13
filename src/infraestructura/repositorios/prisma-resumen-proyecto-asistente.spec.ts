@@ -52,7 +52,12 @@ describe('16B adaptadores y composición (dobles contractuales, NO evidencia Pos
         return [{ estado: 'HECHA', fechaLimite: null }, { estado: 'PENDIENTE', fechaLimite: null }];
       }) },
       fronteraHistorialFinalizaciones: { findUnique: jest.fn(async () => ({ desde: null })) },
-      $queryRaw: jest.fn(async (sql: TemplateStringsArray) => sql.join('').includes('statement_timestamp') ? [{ corte }] : []),
+      $queryRaw: jest.fn(async (sql: TemplateStringsArray) => {
+        const query = sql.join('');
+        if (query.includes('statement_timestamp')) return [{ corte }];
+        if (query.includes('tareaPadreId')) return [{ tareasPrincipales: 2, subtareas: 0 }];
+        return [];
+      }),
     };
     transaction = jest.fn(async (fn, options) => {
       expect(options).toEqual({ isolationLevel: 'RepeatableRead' }); return fn(tx);

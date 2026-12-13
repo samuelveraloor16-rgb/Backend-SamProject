@@ -1,33 +1,33 @@
-# RF22 — §11 aditiva: tareas principales y subtareas contables
+# RF22 — §11 aditiva: tareas principales y subtareas (v1.8.2)
 
-Fecha: 2026-12-13. Base pública: `efad329`. Alcance autorizado por el propietario
-(2026-12-11): conservar el total de unidades de trabajo y no contabilizar dos veces
-al padre, añadiendo **cantidad de tareas principales** y **cantidad de subtareas**.
-No hay endpoint nuevo, no cambia ninguna fórmula, permiso, error ni paginación.
-Este bloque **no se despliega** con estos campos: el runtime público conserva la
-versión previa validada.
+Fecha: 2026-12-13. Base pública publicada: `41d19be` (sobre `efad329`). Alcance
+autorizado por el propietario: conservar el total de unidades de trabajo y no
+contabilizar dos veces al padre, añadiendo **cantidad total de tareas principales**
+y **cantidad total de subtareas**. No hay endpoint nuevo, no cambia ninguna fórmula,
+permiso, error ni paginación. Este bloque **no se despliega** con estos campos: el
+runtime público conserva la versión previa validada.
 
-## Semántica exacta (leer antes de etiquetar en un cliente)
+## Corrección de semántica (v1.8.2)
 
-La población es, sin cambios, la contable RF11: `leerTareasContables`
-(`where: { proyectoId, subtareas: { none: {} } }`). Es decir, **hojas**: toda tarea
-sin subtareas, sea de nivel superior o hija.
+La entrega anterior (v1.8.1, mismo día) contaba solo **hojas** y exigía
+`tareasPrincipales + subtareas = total`. Ese alcance no correspondía a lo pedido: el
+propietario no autorizó excluir del conteo descriptivo a los padres con subtareas. Se
+corrige y **se depreca** la invariante anterior.
 
-- `subtareas` = filas de esa población con `tareaPadreId` no nulo.
-- `tareasPrincipales` = filas de esa población con `tareaPadreId` nulo
-  (tareas de nivel superior **sin subtareas**).
-- Un padre que tiene subtareas **no está en la población** y no se cuenta en ninguno
-  de los dos campos: no hay doble conteo. Tampoco se cuenta como principal física.
-- Invariante obligatoria: `tareasPrincipales + subtareas = total`.
-- `total`, `hechas`, `pendientes`, `enCurso`, `trabajoPendiente`, `vencidas`,
-  `progreso` y `ritmo` no cambian de fórmula, nombre ni corte.
+- `tareasPrincipales` = **todas** las tareas de nivel superior físicas del proyecto
+  (`tareaPadreId` nulo), **incluidos los padres con subtareas**.
+- `subtareas` = **todas** las tareas hijas (`tareaPadreId` no nulo).
+- `total` conserva sin cambios la población contable RF11 (`leerTareasContables`,
+  hojas): principales sin subtareas + subtareas. El padre con subtareas **no** suma en
+  `total` ni en progreso (sin doble conteo).
+- Por ello **`tareasPrincipales + subtareas` no tiene por qué igualar `total`**. La
+  invariante de v1.8.1 queda retirada; no debe probarse ni exigirse en clientes.
+- `hechas`, `pendientes`, `enCurso`, `trabajoPendiente`, `vencidas` y `progreso`
+  mantienen fórmula, población y corte idénticos.
 
-Consecuencia que un consumidor no debe ocultar: `tareasPrincipales` **no** es el
-número de tareas de nivel superior físicas del proyecto. Una tarea principal con
-subtareas existe físicamente pero queda fuera del denominador RF11. Si la interfaz
-la etiqueta, debe decir explícitamente «principales sin subtareas» (o equivalente),
-nunca «total de tareas principales» a secas. La suma de principales físicas con
-subtareas + subtareas no reconstruye `total`; solo la partición contable lo hace.
+Ejemplo canónico: padre + 2 hijas + 1 principal suelta →
+`tareasPrincipales: 2`, `subtareas: 2`, `total: 3`, `hechas: 1`, `progreso: 33.3`.
+La suma descriptiva (4) supera a `total` (3) porque el padre no es unidad contable.
 
 ## Wire
 
@@ -36,19 +36,21 @@ reportes que reutilizan `MetricasService.calcular`) añaden, en la misma instant
 y con el mismo `calculadoEn` de `total`:
 
 ```json
-{"proyectoId":"p1","calculadoEn":"2026-12-13T12:00:00.000Z","total":4,"hechas":2,
- "pendientes":1,"enCurso":1,"trabajoPendiente":2,"vencidas":0,"progreso":50,
- "tareasPrincipales":1,"subtareas":3,
+{"proyectoId":"p1","calculadoEn":"2026-12-13T12:00:00.000Z","total":3,"hechas":1,
+ "pendientes":2,"enCurso":0,"trabajoPendiente":2,"vencidas":0,"progreso":33.3,
+ "tareasPrincipales":2,"subtareas":2,
  "ritmo":{"disponible":false,"motivo":"COBERTURA_NO_ACREDITADA"}}
 ```
 
 - Los dos campos son enteros ≥ 0; proyecto vacío devuelve `tareasPrincipales: 0`,
   `subtareas: 0` y `progreso: 0` (no se inventa promedio ni ritmo).
-- Se calculan en el dominio (`particionTareasContables`) sobre la **misma** colección
-  contable ya leída; no hay segunda consulta ni N+1.
-- SQL: una sola sentencia `findMany` dentro de la transacción `RepeatableRead`
-  existente; el `select` pasa a `{ estado, fechaLimite, tareaPadreId }`. El filtro
-  contable no cambia, no se añaden filas ni índices.
+- SQL: una lectura contable (`findMany` con `{ proyectoId, subtareas: { none: {} } }`,
+  `select { estado, fechaLimite }`) y **un** agregado físico en la **misma**
+  transacción `RepeatableRead`:
+  `count(*) FILTER (WHERE "tareaPadreId" IS NULL)` y
+  `count(*) FILTER (WHERE "tareaPadreId" IS NOT NULL)` sobre `tareas` del proyecto.
+  Segunda consulta agregada válida: no es lectura independiente, no hay N+1 y el
+  filtro compartido `leerTareasContables` no cambia.
 - Sin cambios de permisos: JWT + ADMINISTRADOR/MIEMBRO del espacio; ajeno,
   inexistente o eliminado → 404 genérico; `401` sin sesión; query no admitida → 400.
 
@@ -71,30 +73,35 @@ y con el mismo `calculadoEn` de `total`:
 - No es una métrica de esfuerzo, horas ni estimación; no sustituye `trabajoPendiente`.
 - No hay partición por estado ni por persona; no se deduce del listado paginado.
 - No se cuentan tareas de proyectos eliminados; archivados y Bandeja se leen igual.
-- La partición no altera reportes históricos ni el historial de finalizaciones.
+- Los conteos físicos no alteran reportes históricos ni el historial de finalizaciones.
 - Sin migración/DDL, sin cambios de contrato global, sin despliegue.
 
-## Pruebas ejecutadas (2026-12-13)
+## Pruebas ejecutadas (2026-12-13, corrección v1.8.2)
 
-- `src/dominio/metricas/progreso.spec.ts`: vacío, solo principales, padre excluido,
-  mezclas e invariante. 13 pruebas de la suite; 4 nuevas de partición.
-- `src/aplicacion/metricas/metricas.service.spec.ts`: misma instantánea y corte en las
-  tres proyecciones; padre excluido; vacío y solo subtareas; una lectura por proyección.
-- `src/infraestructura/repositorios/prisma-metricas.repository.spec.ts`: una sola
-  sentencia con `tareaPadreId` en el `select`; sin segunda consulta; archivado y vacío.
+- `src/dominio/metricas/progreso.spec.ts`: se retiró la prueba de la partición
+  deprecada; `calcularProgreso` permanece intacto.
+- `src/aplicacion/metricas/metricas.service.spec.ts`: caso canónico
+  (2 principales físicas / 2 subtareas / total 3), tres proyecciones con la misma
+  instantánea y corte; vacío y solo subtareas; una lectura por proyección.
+- `src/infraestructura/repositorios/prisma-metricas.repository.spec.ts`: una lectura
+  contable + un agregado físico en la misma transacción; padre incluido en
+  `tareasPrincipales`; `principales + subtareas != total`; última subtarea eliminada;
+  movimiento entre proyectos; RF15 sin cambios.
+- `src/infraestructura/repositorios/prisma-ritmo-semanal.spec.ts`: el agregado físico
+  no altera el histograma ni la cobertura fail-closed.
 - `src/interfaces/http/metricas.spec.ts` y `admin-workspace-retirado.spec.ts`: wire
-  bare con los dos campos nuevos, sin otros cambios.
+  bare con los dos campos, sin otros cambios.
 - `src/aplicacion/asistente/obtener-resumen-proyecto.spec.ts`,
   `presentar-respuesta-groq.spec.ts` y
   `src/infraestructura/repositorios/prisma-resumen-proyecto-asistente.spec.ts`:
   proyección del asistente con los campos aditivos.
 - PostgreSQL QA aislado (`127.0.0.1:55433`, base `sam_rfqa_push`, usuario
   `qa_sam_isolated`, `system_identifier` `7718055417743005888`, directorio del
-  ensayo): **7/7** pruebas del arnés, incluida la invariante en las tres
-  proyecciones, los límites RF15, archivado/eliminado/vacío, Bandeja de entrada y
-  la última subtarea eliminada. Fixtures sintéticos efímeros; sin datos reales, sin
-  IA y sin abrir puerto HTTP público.
+  ensayo): caso canónico padre+2 hijas+suelta con `principales 2 / subtareas 2 /
+  total 3`, más límites RF15, archivado/eliminado/vacío, Bandeja y última subtarea
+  eliminada. Fixtures sintéticos efímeros; sin datos reales, sin IA y sin abrir
+  puerto HTTP público.
 - `typecheck`, `lint` focal y build: los errores de `tsc`/`nest build` son los
-  preexistentes por clientes Prisma globales no incluidos en la exportación pública;
-  ningún archivo de este cambio aparece en ellos. La compilación focal del grafo de
-  métricas (`tsc` con `files`) termina con código 0.
+  preexistentes por clientes Prisma globales no incluidos en la exportación pública
+  (y `pdfmake` sin tipos en `reportes.spec`); ningún archivo de este cambio aparece
+  en ellos. La compilación focal del grafo de métricas termina con código 0.

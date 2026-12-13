@@ -95,6 +95,7 @@ describe('Entrada actual Groq híbrida, métricas reales y dependencias externas
     aceptado = true; activo = true; gateAbierto = false; consumidas = 0; fallbackAutomatico = true;
     instantanea = { proyecto: { id: 'proyecto-fixture', nombre: 'NO EXPONER NOMBRE' }, calculadoEn: new Date('2026-01-01'),
       contables: ['PENDIENTE', 'EN_CURSO', 'HECHA', 'HECHA', 'HECHA'].map(estado => ({ estado, fechaLimite: null })) as typeof instantanea.contables,
+      fisicos: { tareasPrincipales: 5, subtareas: 0 },
       historial: { desde: null, coberturaAcreditada: false, grupos: [], evidencia: null },
       resumenProyecto: { espacioId: 'espacio-fixture', fechas: { fechaInicio: null, fechaFin: null }, miembros: [] } };
     jest.spyOn(PrismaResumenRetenido17A.prototype, 'leerInstantaneaVisible').mockImplementation(async () => instantanea);

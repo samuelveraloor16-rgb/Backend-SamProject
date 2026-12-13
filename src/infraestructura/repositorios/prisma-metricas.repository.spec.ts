@@ -34,13 +34,24 @@ describe('RF22 repositorio y servicio (dobles, no SQL ni concurrencia real)', ()
     )) ?? null);
     findMany = jest.fn(async ({ where, select }) => {
       expect(where).toEqual({ proyectoId: expect.any(String), subtareas: { none: {} } });
-      // Una sola sentencia con la partición en el mismo select: sin segunda consulta/N+1.
-      expect(select).toEqual({ estado: true, fechaLimite: true, tareaPadreId: true });
+      // Selección contable sin la fila padre; solo estado y fecha.
+      expect(select).toEqual({ estado: true, fechaLimite: true });
       return tareas.filter(t => t.proyectoId === where.proyectoId && !tareas.some(h => h.tareaPadreId === t.id))
-        .map(({ estado, fechaLimite, tareaPadreId }) => ({ estado, fechaLimite, tareaPadreId }));
+        .map(({ estado, fechaLimite }) => ({ estado, fechaLimite }));
     });
     const tx = { proyecto: { findFirst }, tarea: { findMany },
-      $queryRaw: jest.fn(async (sql: TemplateStringsArray) => sql.join('').includes('statement_timestamp') ? [{ corte: new Date() }] : []),
+      $queryRaw: jest.fn(async (sql: TemplateStringsArray, ...values: unknown[]) => {
+        const query = sql.join('?');
+        if (query.includes('statement_timestamp')) return [{ corte: new Date() }];
+        if (query.includes('tareaPadreId')) {
+          // Doble de la consulta agregada física: cuenta TODAS las filas del proyecto.
+          const proyectoId = values[0];
+          const filas = tareas.filter(t => t.proyectoId === proyectoId);
+          return [{ tareasPrincipales: filas.filter(t => t.tareaPadreId === null).length,
+            subtareas: filas.filter(t => t.tareaPadreId !== null).length }];
+        }
+        return [];
+      }),
       fronteraHistorialFinalizaciones: { findUnique: jest.fn(async () => ({ desde: ahora })) },
     };
     transaction = jest.fn(async (fn, options) => {
@@ -64,9 +75,13 @@ describe('RF22 repositorio y servicio (dobles, no SQL ni concurrencia real)', ()
     await service.obtener('p1', 'miembro');
     const calls = (db.$queryRaw as jest.Mock).mock.calls;
     expect(calls[0]![0].join('?')).toBe("SELECT statement_timestamp() AT TIME ZONE 'UTC' AS corte");
-    expect(calls[1]![0].join('?')).toContain('::timestamptz');
-    expect(calls[1]!.slice(2).every((value: unknown) => typeof value === 'string')).toBe(true);
-    expect(calls[1]).toContain(ahora.toISOString());
+    // Segunda consulta: agregado físico en la misma transacción (no lectura independiente).
+    expect(calls[1]![0].join('?')).toContain('tareaPadreId');
+    expect(calls[1]![0].join('?')).toContain('count(*) FILTER');
+    const historial = calls.find(call => call[0].join('?').includes('::timestamptz'));
+    expect(historial).toBeDefined();
+    expect(historial!.slice(2).every((value: unknown) => typeof value === 'string')).toBe(true);
+    expect(historial).toContain(ahora.toISOString());
   });
 
   it('vacío, corte backend y selección única dentro de transacción', async () => {
@@ -93,15 +108,17 @@ describe('RF22 repositorio y servicio (dobles, no SQL ni concurrencia real)', ()
     tareas[1]!.estado = 'PENDIENTE'; // reapertura, no depende de fechaFinalizacion
     expect(await service.obtener('p1', 'miembro')).toMatchObject({ hechas: 1, pendientes: 2, progreso: 33.3 });
   });
-  it('§11 aditiva: partición de la misma colección con una sola sentencia, padre excluido sin doble conteo', async () => {
+  it('§11 v1.8.2: principales físicas incluyen padre con hijas, subtareas todas las hijas y total no es su suma', async () => {
     tareas = [fila('padre', 'HECHA'), fila('s1', 'HECHA', 'padre'), fila('s2', 'EN_CURSO', 'padre'),
       fila('simple', 'PENDIENTE'), fila('s3', 'PENDIENTE', 'otro-padre')];
     const r = await service.obtener('p1', 'miembro');
-    expect(r).toMatchObject({ total: 4, tareasPrincipales: 1, subtareas: 3, progreso: 25 });
-    expect(r.tareasPrincipales + r.subtareas).toBe(r.total);
-    expect(findMany).toHaveBeenCalledTimes(1); // ni segunda consulta ni N+1 por fila
-    // La población no depende de flags de proyecto (archivado/bandeja): el doble los ignora
-    // y la selección sigue siendo proyectoId + hojas. Archivado/Bandeja reales se cubren en QA PG.
+    // Físicas: padre + simple = 2 principales; s1,s2,s3 = 3 subtareas.
+    // Contables/hojas: s1,s2,simple,s3 = 4; el padre no cuenta en total.
+    expect(r).toMatchObject({ total: 4, tareasPrincipales: 2, subtareas: 3, progreso: 25 });
+    expect(r.tareasPrincipales + r.subtareas).toBe(5);
+    expect(r.tareasPrincipales + r.subtareas).not.toBe(r.total); // invariante v1.8.1 deprecada
+    expect(findMany).toHaveBeenCalledTimes(1); // una lectura contable + un agregado físico
+    expect((db.$queryRaw as jest.Mock).mock.calls.filter(c => c[0].join('?').includes('tareaPadreId'))).toHaveLength(1);
     expect(findMany.mock.calls[0]![0].where).toEqual({ proyectoId: 'p1', subtareas: { none: {} } });
     tareas = [];
     expect(await service.obtener('p1', 'miembro')).toEqual({ proyectoId: 'p1', calculadoEn: ahora,
@@ -131,13 +148,13 @@ describe('RF22 repositorio y servicio (dobles, no SQL ni concurrencia real)', ()
   });
   it('borrado última subtarea incorpora padre; movimiento cambia ambos proyectos', async () => {
     tareas = [fila('padre', 'HECHA'), fila('hijo', 'PENDIENTE', 'padre')];
-    expect(await service.obtener('p1', 'miembro')).toMatchObject({ total: 1, progreso: 0, tareasPrincipales: 0, subtareas: 1 });
+    expect(await service.obtener('p1', 'miembro')).toMatchObject({ total: 1, progreso: 0, tareasPrincipales: 1, subtareas: 1 });
     tareas.pop();
     expect(await service.obtener('p1', 'miembro')).toMatchObject({ total: 1, progreso: 100, tareasPrincipales: 1, subtareas: 0 });
     tareas.push(fila('hijo', 'PENDIENTE', 'padre'));
     tareas.forEach(t => { t.proyectoId = 'destino'; });
-    expect(await service.obtener('p1', 'miembro')).toMatchObject({ total: 0 });
-    expect(await service.obtener('destino', 'miembro')).toMatchObject({ total: 1, progreso: 0 });
+    expect(await service.obtener('p1', 'miembro')).toMatchObject({ total: 0, tareasPrincipales: 0, subtareas: 0 });
+    expect(await service.obtener('destino', 'miembro')).toMatchObject({ total: 1, progreso: 0, tareasPrincipales: 1, subtareas: 1 });
     tareas = []; // hard delete en cascada simulado
     expect(await service.obtener('destino', 'miembro')).toMatchObject({ total: 0 });
   });
@@ -147,7 +164,7 @@ describe('RF22 repositorio y servicio (dobles, no SQL ni concurrencia real)', ()
     jest.setSystemTime(antes);
     const lento = new MetricasService({ leerInstantaneaVisible: async () => {
       jest.setSystemTime(new Date(2026, 10, 27, 0, 0, 1));
-      return { proyecto: { id: 'p1', nombre: 'Proyecto' }, calculadoEn: antes, contables: [{ estado: 'PENDIENTE', fechaLimite }, { estado: 'EN_CURSO', fechaLimite }], historial: { desde: null, coberturaAcreditada: false, grupos: [] } };
+      return { proyecto: { id: 'p1', nombre: 'Proyecto' }, calculadoEn: antes, contables: [{ estado: 'PENDIENTE', fechaLimite }, { estado: 'EN_CURSO', fechaLimite }], fisicos: { tareasPrincipales: 2, subtareas: 0 }, historial: { desde: null, coberturaAcreditada: false, grupos: [] } };
     } });
     expect(await lento.obtener('p1', 'miembro')).toMatchObject({ calculadoEn: antes, total: 2, vencidas: 0, trabajoPendiente: 2 });
   });

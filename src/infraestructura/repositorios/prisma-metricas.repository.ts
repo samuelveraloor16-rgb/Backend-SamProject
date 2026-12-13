@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { MetricasRepository } from '../../dominio/puertos/metricas.repository';
 import { PrismaService } from '../prisma/prisma.service';
-import { leerTareasContables } from './tareas-contables';
+import { leerTareasContables, contarTareasFisicas } from './tareas-contables';
 import { inicioVentanaSemanal } from '../../dominio/metricas/ritmo-semanal';
 import { errorLecturaAsistente } from './error-lectura-asistente';
 
@@ -34,6 +34,9 @@ export class PrismaMetricasRepository implements MetricasRepository {
           })).map(({ usuario }) => ({ id: usuario.id, nombre: usuario.nombre })),
         } : undefined;
         const contables = await leerTareasContables(tx, proyecto.id);
+        // §11 v1.8.2: conteos físicos en la MISMA transacción; segunda consulta
+        // agregada válida, no lectura independiente ni N+1.
+        const fisicos = await contarTareasFisicas(tx, proyecto.id);
         const frontera = await tx.fronteraHistorialFinalizaciones.findUnique({ where: { id: 1 }, select: { desde: true } });
         const inicio = inicioVentanaSemanal(calculadoEn);
         // Agregación acotada a cinco grupos, sin joins a tareas actuales (borrado/movimiento).
@@ -47,7 +50,7 @@ export class PrismaMetricasRepository implements MetricasRepository {
             AND "tipo" = 'FINALIZADA' AND "contable" = true
              AND "ocurridoEn" >= ${inicio.toISOString()}::timestamptz AND "ocurridoEn" < ${calculadoEn.toISOString()}::timestamptz
           GROUP BY 1 ORDER BY 1 LIMIT 5`;
-        return { proyecto: { id: proyecto.id, nombre: proyecto.nombre }, calculadoEn, contables,
+        return { proyecto: { id: proyecto.id, nombre: proyecto.nombre }, calculadoEn, contables, fisicos,
           ...(resumenProyecto ? { resumenProyecto } : {}), historial: {
             desde: frontera?.desde ?? null,
             // No hay evidencia persistida de activación continua de TODOS los escritores.

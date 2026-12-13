@@ -1,4 +1,4 @@
-import { calcularProgreso, esVencida, inicioDelDia, particionTareasContables } from './progreso';
+import { calcularProgreso, esVencida, inicioDelDia } from './progreso';
 
 const HOY = new Date('2026-11-17T10:30:00.000Z');
 const inicioHoy = inicioDelDia(HOY);
@@ -99,53 +99,3 @@ describe('calcularProgreso (RF-11)', () => {
   });
 });
 
-describe('particionTareasContables (§11 aditiva v1.8.1)', () => {
-  it('vacío → 0/0 y no inventa filas', () => {
-    expect(particionTareasContables([])).toEqual({ tareasPrincipales: 0, subtareas: 0 });
-  });
-
-  it('solo tareas de nivel superior contables: todas principales', () => {
-    expect(particionTareasContables([
-      { estado: 'PENDIENTE', fechaLimite: null },
-      { estado: 'HECHA', fechaLimite: null, tareaPadreId: null },
-    ])).toEqual({ tareasPrincipales: 2, subtareas: 0 });
-  });
-
-  it('padre con subtareas ya excluido por la selección: no aparece como principal ni como subtarea', () => {
-    // La colección contable NO contiene el padre (tiene subtareas), solo sus hijos y una simple.
-    const contables = [
-      { estado: 'HECHA' as const, fechaLimite: null, tareaPadreId: null }, // simple
-      { estado: 'PENDIENTE' as const, fechaLimite: null, tareaPadreId: 'padre' }, // subtarea
-      { estado: 'EN_CURSO' as const, fechaLimite: null, tareaPadreId: 'padre' }, // subtarea
-    ];
-    const particion = particionTareasContables(contables);
-    expect(particion).toEqual({ tareasPrincipales: 1, subtareas: 2 });
-    expect(particion.tareasPrincipales + particion.subtareas).toBe(3);
-    // Misma población y misma fórmula de progreso: la partición no altera el resumen RF11.
-    expect(calcularProgreso(contables, HOY)).toMatchObject({ total: 3, hechas: 1, progreso: 33.3 });
-  });
-
-  it('invariante tareasPrincipales + subtareas = total en colecciones mixtas', () => {
-    const mezclas = [
-      [],
-      [{ estado: 'PENDIENTE' as const, fechaLimite: null }],
-      [
-        { estado: 'PENDIENTE' as const, fechaLimite: null, tareaPadreId: null },
-        { estado: 'HECHA' as const, fechaLimite: null, tareaPadreId: 'a' },
-      ],
-      [
-        { estado: 'HECHA' as const, fechaLimite: null },
-        { estado: 'EN_CURSO' as const, fechaLimite: null, tareaPadreId: 'p1' },
-        { estado: 'PENDIENTE' as const, fechaLimite: null, tareaPadreId: 'p1' },
-        { estado: 'PENDIENTE' as const, fechaLimite: null, tareaPadreId: 'p2' },
-      ],
-    ];
-    for (const contables of mezclas) {
-      const { tareasPrincipales, subtareas } = particionTareasContables(contables);
-      expect(tareasPrincipales + subtareas).toBe(contables.length);
-      expect(tareasPrincipales + subtareas).toBe(calcularProgreso(contables, HOY).total);
-      expect(tareasPrincipales).toBeGreaterThanOrEqual(0);
-      expect(subtareas).toBeGreaterThanOrEqual(0);
-    }
-  });
-});

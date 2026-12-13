@@ -45,6 +45,7 @@ describe('Ejecución local de herramientas validadas sin proveedor ni agregació
     const guarda = new Guarda17A(identidad, acceso, proyectoId, espacioId, usuarioId);
     const resumen = { leerInstantaneaVisible: async () => ({ proyecto: { id: proyectoId, nombre: 'No publicar' },
       calculadoEn: new Date(corte), contables: (['HECHA', 'PENDIENTE', 'EN_CURSO'] as const).map(estado => ({ estado, fechaLimite: null })),
+      fisicos: { tareasPrincipales: 3, subtareas: 0 },
       historial: { desde: null, coberturaAcreditada: false, grupos: [], evidencia: null },
       resumenProyecto: { espacioId, fechas: { fechaInicio: null, fechaFin: null }, miembros: [] } }), verificarActual: async () => accesoVigente };
     const verificar = jest.fn(async () => accesoVigente);

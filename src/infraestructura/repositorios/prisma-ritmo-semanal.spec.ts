@@ -22,6 +22,11 @@ describe('RF22 lector semanal con dobles (NO acredita ejecución SQL ni concurre
     const query = jest.fn(async (sql: TemplateStringsArray, ...values: unknown[]) => {
       const texto = sql.join('?');
       if (texto.includes('statement_timestamp')) return [{ corte }];
+      if (texto.includes('tareaPadreId')) {
+        // Agregado físico en la misma transacción; tareas vacías en este doble.
+        expect(texto).toContain('FROM "tareas" WHERE "proyectoId" = ?');
+        return [{ tareasPrincipales: 0, subtareas: 0 }];
+      }
       // Verificación textual del SQL parametrizado y emulación, NO prueba SQL real.
       expect(texto).toContain('"tipo" = \'FINALIZADA\' AND "contable" = true');
       expect(texto).toContain('"ocurridoEn" >= ?::timestamptz AND "ocurridoEn" < ?::timestamptz');
@@ -58,7 +63,7 @@ describe('RF22 lector semanal con dobles (NO acredita ejecución SQL ni concurre
     ]));
     expect(clasificarSemanas(corte, resultado!.historial).every(s => s.finalizaciones === null)).toBe(true);
     expect(transaction).toHaveBeenCalledTimes(1);
-    expect(tx.$queryRaw).toHaveBeenCalledTimes(2);
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(3); // reloj + agregado físico + histograma
     expect(tx.tarea.findMany).toHaveBeenCalledTimes(1);
     expect(tx.fronteraHistorialFinalizaciones.findUnique).toHaveBeenCalledTimes(1);
   });

@@ -14,6 +14,7 @@ describe('RF22/31 misma instantánea sintética, no llamadas IA ni coherencia en
     const instantanea = {
       proyecto: { id: 'qa', nombre: 'Sintético' }, calculadoEn: corte,
       contables,
+      fisicos: { tareasPrincipales: 3, subtareas: 0 },
       resumenProyecto: { espacioId: 'qa-espacio', fechas: { fechaInicio: null, fechaFin: null }, miembros: [] },
       historial: { desde: ayer, coberturaAcreditada: false, evidencia: null, grupos: [] as { inicio: Date; finalizaciones: number }[] },
     };
@@ -46,33 +47,38 @@ describe('RF22/31 misma instantánea sintética, no llamadas IA ni coherencia en
     expect(resultado.ritmo).toEqual({ disponible: false, motivo: 'COBERTURA_NO_ACREDITADA' });
   });
 
-  it('partición aditiva: padre con subtareas fuera de la población, invariante con total y misma instantánea/corte en las tres proyecciones', async () => {
+  it('§11 v1.8.2: principales físicas incluyen al padre con hijas; subtareas son todas las hijas; total sigue hojas y no es su suma', async () => {
     const { servicio, leer, instantanea } = preparar();
+    // Padre con 2 hijas + una principal suelta. Población contable: 2 hijas + suelta = 3.
     instantanea.contables = [
-      { estado: 'HECHA', fechaLimite: ayer, tareaPadreId: null }, // simple
-      { estado: 'HECHA', fechaLimite: ayer, tareaPadreId: 'padre' },
-      { estado: 'PENDIENTE', fechaLimite: ayer, tareaPadreId: 'padre' },
-      { estado: 'EN_CURSO', fechaLimite: corte, tareaPadreId: 'padre' },
+      { estado: 'HECHA', fechaLimite: ayer },
+      { estado: 'PENDIENTE', fechaLimite: ayer },
+      { estado: 'PENDIENTE', fechaLimite: null },
     ];
+    instantanea.fisicos = { tareasPrincipales: 2, subtareas: 2 };
     const bare = await servicio.obtener('qa', 'usuario');
     const identificado = await servicio.obtenerResumenIdentificado('qa', 'usuario');
     const resumen = await servicio.obtenerResumenAsistente('qa', 'usuario');
     for (const m of [bare, identificado.metricas, resumen.metricas]) {
       expect(m).toEqual(bare);
-      expect(m).toMatchObject({ total: 4, hechas: 2, pendientes: 1, enCurso: 1, trabajoPendiente: 2,
-        progreso: 50, tareasPrincipales: 1, subtareas: 3 });
-      expect(m.tareasPrincipales + m.subtareas).toBe(m.total);
+      expect(m).toMatchObject({ total: 3, hechas: 1, pendientes: 2, enCurso: 0, trabajoPendiente: 2,
+        progreso: 33.3, tareasPrincipales: 2, subtareas: 2 });
+      // Invariante anterior deprecada: principales físicas + subtareas ≠ total contable.
+      expect(m.tareasPrincipales + m.subtareas).toBe(4);
+      expect(m.tareasPrincipales + m.subtareas).not.toBe(m.total);
       expect(m.calculadoEn).toEqual(corte);
       expect(m.ritmo).toEqual({ disponible: false, motivo: 'COBERTURA_NO_ACREDITADA' });
     }
-    expect(leer).toHaveBeenCalledTimes(3); // una lectura por proyección; sin consulta extra de partición
+    expect(leer).toHaveBeenCalledTimes(3); // una lectura por proyección; una sola instantánea/corte
   });
 
-  it('vacíos y solo subtareas conservan la invariante sin inventar principales', async () => {
+  it('vacíos y solo subtareas conservan conteos físicos sin inventar principales', async () => {
     const { servicio, instantanea } = preparar();
     instantanea.contables = [];
+    instantanea.fisicos = { tareasPrincipales: 0, subtareas: 0 };
     expect(await servicio.obtener('qa', 'usuario')).toMatchObject({ total: 0, progreso: 0, tareasPrincipales: 0, subtareas: 0 });
-    instantanea.contables = [{ estado: 'PENDIENTE', fechaLimite: null, tareaPadreId: 'padre' }];
+    instantanea.contables = [{ estado: 'PENDIENTE', fechaLimite: null }];
+    instantanea.fisicos = { tareasPrincipales: 0, subtareas: 1 };
     expect(await servicio.obtener('qa', 'usuario')).toMatchObject({ total: 1, progreso: 0, tareasPrincipales: 0, subtareas: 1 });
   });
 

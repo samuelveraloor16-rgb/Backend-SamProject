@@ -48,7 +48,7 @@ describe('Retirada exclusiva AdminWeb por espacio', () => {
   const jwt = new JwtService({ secret: 'PUBLIC_FIXTURE_WORKSPACE_REMOVAL' });
   const auth = `Bearer ${jwt.sign({ sub: 'miembro', tokenVersion: 0 })}`;
   const leer = jest.fn(async () => ({ proyecto: { id: 'p', nombre: 'Ejemplo' },
-    calculadoEn: new Date('2026-01-01T00:00:00Z'), contables: [],
+    calculadoEn: new Date('2026-01-01T00:00:00Z'), contables: [], fisicos: { tareasPrincipales: 0, subtareas: 0 },
     historial: { desde: null, coberturaAcreditada: false, grupos: [] } }));
   beforeAll(async () => {
     // Usa la lista REAL del root, sin instanciar sus imports/infraestructura.

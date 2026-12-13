@@ -12,6 +12,7 @@ const instantanea = (): Instantanea => ({
   proyecto: { id: proyectoId, nombre: 'No publicar' }, calculadoEn: corte,
   contables: [{ estado: 'HECHA', fechaLimite: null }, { estado: 'EN_CURSO', fechaLimite: new Date('2026-01-01') },
     { estado: 'PENDIENTE', fechaLimite: null }],
+  fisicos: { tareasPrincipales: 3, subtareas: 0 },
   historial: { desde: null, coberturaAcreditada: false, grupos: [] },
   resumenProyecto: { espacioId: 'e1', fechas: { fechaInicio: null, fechaFin: new Date('2026-12-31T00:00:00Z') },
     miembros: [{ id: 'u2', nombre: 'Actual' }] },

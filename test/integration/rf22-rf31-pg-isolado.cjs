@@ -40,11 +40,18 @@ let movil;
 const hashes = {};
 const fields = ['total', 'hechas', 'pendientes', 'enCurso', 'trabajoPendiente', 'vencidas', 'progreso', 'tareasPrincipales', 'subtareas', 'ritmo'];
 const counts = value => Object.fromEntries(fields.map(k => [k, value[k]]));
-/** §11 aditiva v1.8.1: la partición siempre recompone `total`; nunca se acepta doble conteo. */
-const invariante = value => {
-  assert.equal(value.tareasPrincipales + value.subtareas, value.total, 'tareasPrincipales + subtareas != total');
+/** §11 v1.8.2: los conteos son físicos (padres incluidos) y `total` sigue siendo
+ * hojas contables; NO se exige ni se presume `tareasPrincipales + subtareas = total`.
+ * Se contrastan ambos conteos con la base QA para detectar desviaciones. */
+const verificarFisicos = async (value, proyectoId) => {
   assert.ok(Number.isInteger(value.tareasPrincipales) && value.tareasPrincipales >= 0);
   assert.ok(Number.isInteger(value.subtareas) && value.subtareas >= 0);
+  const [real] = await prisma.$queryRaw`
+    SELECT count(*) FILTER (WHERE "tareaPadreId" IS NULL)::integer AS principales,
+           count(*) FILTER (WHERE "tareaPadreId" IS NOT NULL)::integer AS subtareas
+    FROM tareas WHERE "proyectoId" = ${proyectoId}`;
+  assert.equal(value.tareasPrincipales, real.principales, 'tareasPrincipales != físicas DB');
+  assert.equal(value.subtareas, real.subtareas, 'subtareas != físicas DB');
 };
 const plain = value => JSON.parse(JSON.stringify(value));
 function cliente(folder, kind) {
@@ -123,9 +130,9 @@ test('SQL contables + Nest/JWT + clientes TS reales conservan cifras en fixture 
   const [clock] = await prisma.$queryRaw`SELECT extract(epoch from clock_timestamp())*1000 AS ms`;
   assert.ok(Math.abs(Number(clock.ms) - Date.parse(mobile.calculadoEn)) < 10000, 'Corte UTC corresponde a reloj BD');
   const expected = { total: 3, hechas: 1, pendientes: 1, enCurso: 1, trabajoPendiente: 2, vencidas: 2, progreso: 33.3,
-    tareasPrincipales: 0, subtareas: 3,
+    tareasPrincipales: 1, subtareas: 3,
     ritmo: { disponible: false, motivo: 'COBERTURA_NO_ACREDITADA' } };
-  for (const value of [mobile, canonical]) { assert.deepEqual(plain(counts(value)), expected); invariante(value); }
+  for (const value of [mobile, canonical]) { assert.deepEqual(plain(counts(value)), expected); await verificarFisicos(value, project.id); }
   assert.equal(typeof mobile.calculadoEn, 'string');
   console.log(JSON.stringify({ ejemploQA: expected, cortesIndependientes: true }));
 });
@@ -151,9 +158,9 @@ test('RF15 límites antes/igual/después de inicio local, null y HECHA, no venci
     ]) created.push(await prisma.tarea.create({ data: { proyectoId: project.id, titulo: 'QA límite', estado, fechaLimite } }));
     const m = await (await get()).json();
     assert.deepEqual(counts(m), { total: 8, hechas: 2, pendientes: 5, enCurso: 1, trabajoPendiente: 6, vencidas: 3, progreso: 25,
-      tareasPrincipales: 5, subtareas: 3,
+      tareasPrincipales: 6, subtareas: 3,
       ritmo: { disponible: false, motivo: 'COBERTURA_NO_ACREDITADA' } });
-    invariante(m);
+    await verificarFisicos(m, project.id);
   } finally { await prisma.tarea.deleteMany({ where: { id: { in: created.map(t => t.id) } } }); }
 });
 test('revocación de membresía actual deniega próxima lectura aunque el JWT siga vigente', async () => {
@@ -170,14 +177,14 @@ test('archivo conserva conteos; eliminado lógico oculta; vacío no inventa ritm
   const empty = await prisma.proyecto.create({ data: { nombre: 'QA vacío', espacioId: space.id } });
   const m = await (await get(empty.id)).json();
   assert.deepEqual(counts(m), { total: 0, hechas: 0, pendientes: 0, enCurso: 0, trabajoPendiente: 0, vencidas: 0, progreso: 0, tareasPrincipales: 0, subtareas: 0, ritmo: { disponible: false, motivo: 'COBERTURA_NO_ACREDITADA' } });
-  invariante(m);
-  invariante(before);
+  await verificarFisicos(m, empty.id);
+  await verificarFisicos(before, project.id);
   // Bandeja de entrada: proyecto no eliminable con flag real; misma población/partición.
   const bandeja = await prisma.proyecto.create({ data: { nombre: 'QA bandeja', espacioId: space.id, esBandejaDeEntrada: true } });
   await prisma.tarea.create({ data: { proyectoId: bandeja.id, titulo: 'QA bandeja simple' } });
   const b = await (await get(bandeja.id)).json();
   assert.deepEqual(counts(b), { total: 1, hechas: 0, pendientes: 1, enCurso: 0, trabajoPendiente: 1, vencidas: 0, progreso: 0, tareasPrincipales: 1, subtareas: 0, ritmo: { disponible: false, motivo: 'COBERTURA_NO_ACREDITADA' } });
-  invariante(b);
+  await verificarFisicos(b, bandeja.id);
 });
 test('histograma interno UTC: ventana [inicio,corte), FINALIZADA contable, sin joins actuales; ritmo público protegido', async () => {
   const initial = await repo.leerInstantaneaVisible(project.id, actor.id);
@@ -212,9 +219,28 @@ test('histograma interno UTC: ventana [inicio,corte), FINALIZADA contable, sin j
   const m = await (await get()).json();
   assert.deepEqual(m.ritmo, { disponible: false, motivo: 'COBERTURA_NO_ACREDITADA' });
 });
+test('padre + 2 hijas + principal suelta: principales físicas 2, subtareas 2, total 3 sin doble conteo', async () => {
+  const p = await prisma.proyecto.create({ data: { nombre: 'QA canónico', espacioId: space.id } });
+  try {
+    const raiz = await prisma.tarea.create({ data: { titulo: 'Padre canónico', estado: 'PENDIENTE', proyectoId: p.id } });
+    await prisma.tarea.create({ data: { titulo: 'Hija hecha', estado: 'HECHA', proyectoId: p.id, tareaPadreId: raiz.id } });
+    await prisma.tarea.create({ data: { titulo: 'Hija pendiente', estado: 'PENDIENTE', proyectoId: p.id, tareaPadreId: raiz.id } });
+    await prisma.tarea.create({ data: { titulo: 'Principal suelta', estado: 'PENDIENTE', proyectoId: p.id } });
+    const m = await (await get(p.id)).json();
+    assert.deepEqual(counts(m), { total: 3, hechas: 1, pendientes: 2, enCurso: 0, trabajoPendiente: 2, vencidas: 0, progreso: 33.3,
+      tareasPrincipales: 2, subtareas: 2, ritmo: { disponible: false, motivo: 'COBERTURA_NO_ACREDITADA' } });
+    // La invariante v1.8.1 está deprecada: la suma física (4) no es `total` (3).
+    assert.equal(m.tareasPrincipales + m.subtareas, 4);
+    assert.notEqual(m.tareasPrincipales + m.subtareas, m.total);
+    await verificarFisicos(m, p.id);
+  } finally {
+    await prisma.tarea.deleteMany({ where: { proyectoId: p.id } });
+    await prisma.proyecto.delete({ where: { id: p.id } });
+  }
+});
 test('última subtarea eliminada vuelve contable al padre, sin doble conteo', async () => {
   await prisma.tarea.deleteMany({ where: { tareaPadreId: parent.id } });
   const m = await (await get()).json();
   assert.deepEqual(counts(m), { total: 1, hechas: 1, pendientes: 0, enCurso: 0, trabajoPendiente: 0, vencidas: 0, progreso: 100, tareasPrincipales: 1, subtareas: 0, ritmo: { disponible: false, motivo: 'COBERTURA_NO_ACREDITADA' } });
-  invariante(m);
+  await verificarFisicos(m, project.id);
 });

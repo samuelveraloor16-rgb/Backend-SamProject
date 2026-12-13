@@ -54,7 +54,7 @@ describe('RF23 HTTP offline aislado con JWT real, sin AppModule/BD', () => {
         { estado: 'HECHA' as const, fechaLimite: null },
         { estado: 'PENDIENTE' as const, fechaLimite: new Date('2020-01-01') },
         { estado: 'EN_CURSO' as const, fechaLimite: null },
-      ], historial: { desde: null, coberturaAcreditada: false, grupos: [] },
+      ], fisicos: { tareasPrincipales: id === 'vacio' ? 0 : 3, subtareas: 0 }, historial: { desde: null, coberturaAcreditada: false, grupos: [] },
     } : null);
     const renderer = new ResumenRenderer(); render = jest.spyOn(renderer, 'generar');
     const modulo = await Test.createTestingModule({

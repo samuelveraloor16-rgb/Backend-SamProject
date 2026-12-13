@@ -17,7 +17,7 @@ describe('RF22 HTTP offline con JWT real y puerto doble (sin AppModule/BD/schedu
   const token = (id = 'miembro', version = 0) => `Bearer ${jwt.sign({ sub: id, tokenVersion: version })}`;
   const url = '/api/v1/proyectos/p1/metricas';
   beforeEach(async () => {
-    leer = jest.fn(async (id: string, usuario: string) => id === 'p1' && ['miembro', 'admin'].includes(usuario) ? { calculadoEn: new Date(), contables: [], historial: { desde: null, coberturaAcreditada: false, grupos: [] } } : null);
+    leer = jest.fn(async (id: string, usuario: string) => id === 'p1' && ['miembro', 'admin'].includes(usuario) ? { calculadoEn: new Date(), contables: [], fisicos: { tareasPrincipales: 0, subtareas: 0 }, historial: { desde: null, coberturaAcreditada: false, grupos: [] } } : null);
     const modulo = await Test.createTestingModule({
       controllers: [MetricasController],
       providers: [MetricasService, JwtStrategy,
