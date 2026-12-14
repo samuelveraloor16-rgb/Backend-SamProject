@@ -1,5 +1,7 @@
 # SMTP compartido RF03 / RF21 — preparación, no activación
 
+**Integración persistente preparada:** `SMTP_RUNTIME_RF03.md` documenta DPAPI CurrentUser, hook del filtro real, comandos locales y bloqueo actual por servicios ausentes. No se ha activado ni autenticado con la cuenta real; RF21 permanece OFF.
+
 **Procedimiento local vigente:** `SMTP_PREPARACION_LOCAL.md` incluye un comando con tres prompts ocultos y validación descartable para Brevo587/STARTTLS. El propietario confirmó cuenta/clave SMTP/remitente Gmail verificado, sin proporcionar valores. La provisión al runtime y el enlace Expo Go siguen pendientes; este preparador no los activa ni persiste secretos.
 
 ## Qué cambia y qué ya existía

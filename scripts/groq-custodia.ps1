@@ -178,6 +178,12 @@ function New-ServidorProcess([Collections.IDictionary]$EntornoGeneracion,[bool]$
   $psi.Arguments='"'+$entry+'" --iniciar-generacion-autorizada'
   $psi.EnvironmentVariables.Clear()
   foreach($name in $ServidorEnvPermitido){if($EntornoGeneracion.Contains($name)){$psi.EnvironmentVariables[$name]=[string]$EntornoGeneracion[$name]}}
+  # Extension SMTP opt-in fija. No cambia la generacion ni la custodia de IA.
+  $smtpExtension=Join-Path $PSScriptRoot 'smtp-runtime-store.ps1'
+  if(Test-Path -LiteralPath $smtpExtension -PathType Leaf){
+    . $smtpExtension
+    Add-SmtpRuntimeEnvironment $psi $EntornoGeneracion
+  }
   return $psi
 }
 

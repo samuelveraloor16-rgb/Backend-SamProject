@@ -1,5 +1,7 @@
 # Brevo RF03: un comando local de preparación, sin envío
 
+**Histórico:** para el mecanismo persistente y el hook real preparado, consultar `SMTP_RUNTIME_RF03.md`. El comando de este documento sigue siendo únicamente descartable; no sustituye esa provisión ni acredita servicios activos.
+
 El propietario confirmó cuenta gratuita, clave **SMTP** y remitente Gmail verificado en Brevo. No se recopilaron esos valores ni se comprobó la cuenta. **No envíes login, clave ni FROM por chat.** El destino aprobado es `smtp-relay.brevo.com:587`, STARTTLS obligatorio con certificado verificado.
 
 ## Qué ejecutar ahora
