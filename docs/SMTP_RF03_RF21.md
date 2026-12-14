@@ -1,5 +1,7 @@
 # SMTP compartido RF03 / RF21 — preparación, no activación
 
+**Procedimiento local vigente:** `SMTP_PREPARACION_LOCAL.md` incluye un comando con tres prompts ocultos y validación descartable para Brevo587/STARTTLS. El propietario confirmó cuenta/clave SMTP/remitente Gmail verificado, sin proporcionar valores. La provisión al runtime y el enlace Expo Go siguen pendientes; este preparador no los activa ni persiste secretos.
+
 ## Qué cambia y qué ya existía
 
 Se reutilizan Nodemailer, el puerto Mailer RF03 y el proveedor/outbox/worker RF21. No hay infraestructura, dependencias, endpoints, cuotas ni políticas nuevas. Recuperación ya respondía genéricamente, guardaba SHA-256 con expiración y consumía el token mediante actualización condicional de uso único; eso no se rehace. No se certifica igualdad de tiempos de respuesta.
