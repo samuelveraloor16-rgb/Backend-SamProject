@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "incremental": false,
+    "noEmitOnError": true
+  },
+  "include": ["src/**/*.ts"],
+  "exclude": [
+    "node_modules", "dist", "test", "harness",
+    "src/**/*.spec.ts", "src/**/*.test.ts", "src/**/*.fixture.ts"
+  ]
+}

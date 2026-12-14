@@ -1,5 +1,7 @@
 # Raíz privada común: propuesta, no migración ni activación
 
+**Actualización de build:** `BUILD_PROTEGIDO_RF03.md` documenta un staging protegido ya preparado, compilación/generación offline válidas y un bloqueo de compatibilidad SQL por recurrencia pendiente. No equivale a promoción, traslado de DPAPI ni activación SMTP.
+
 ## Decisión propuesta
 
 Mantener fuentes y repositorios donde están. Usar la raíz existente `SamProject-private` del perfil propietario, **fuera de Desktop**, con separación mínima:
