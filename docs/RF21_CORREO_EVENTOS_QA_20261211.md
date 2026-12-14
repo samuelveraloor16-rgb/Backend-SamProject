@@ -1,5 +1,7 @@
 # RF21 correo de eventos — implementación acotada y QA sin entrega real
 
+**Actualización de configuración (sin activación):** `SMTP_RF03_RF21.md` sustituye exclusivamente la configuración independiente descrita abajo: validador compartido, una familia seleccionada explícitamente y fuente ConfigService común en Nest. Gates, evidencia de verificación, política temporal y resultados históricos no se sustituyen ni se declaran reejecutados.
+
 ## Estado y precedencia
 
 2026-12-11. Complementa el informe histórico `RF21_CORREO.md`; no cambia §10.5 del contrato raíz. **Envío real OFF; no desplegado; RF21 parcial, no canal productivo funcional.** Sin cambios HTTP, clientes, métricas, IA, adjuntos, recuperación RF03 ni invitaciones RF06. Orquestación no se modifica por instrucción expresa.

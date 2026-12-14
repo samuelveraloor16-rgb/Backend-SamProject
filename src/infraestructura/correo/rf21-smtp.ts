@@ -1,22 +1,11 @@
 import nodemailer from 'nodemailer';
 import type { CorreoEventosProvider, ResultadoCorreo } from '../../dominio/puertos/correo-eventos';
+import { smtpConfig, type SmtpVariables } from './smtp-config';
 
-type Variables = Readonly<Record<string, string | undefined>>;
-const controles = (valor: string) => [...valor].some(c => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127);
+type Variables = SmtpVariables;
 export function configuracionCorreo(env: Variables) {
   if (env.RF21_CORREO_ENABLED !== 'true') return null;
-  const { RF21_SMTP_HOST: host, RF21_SMTP_PORT: puerto, RF21_SMTP_USER: user,
-    RF21_SMTP_PASS: pass, RF21_SMTP_FROM: from, RF21_SMTP_TLS: modo } = env;
-  if (!host || host.length > 253 || !host.split('.').every(label => /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(label))
-    || !puerto || !/^\d{1,5}$/.test(puerto)
-    || !user?.trim() || controles(user) || !pass
-    || !from || from.length > 320 || controles(from) || /[,;"\\]/.test(from) || !/^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(from)
-    || !['IMPLICIT', 'STARTTLS'].includes(modo ?? '')) return null;
-  const port = Number(puerto);
-  if (port < 1 || port > 65535) return null;
-  return { host, port, secure: modo === 'IMPLICIT', requireTLS: true,
-    auth: { user, pass }, tls: { rejectUnauthorized: true, minVersion: 'TLSv1.2' as const },
-    connectionTimeout: 15000, greetingTimeout: 15000, socketTimeout: 30000, from };
+  return smtpConfig(env);
 }
 
 /** Clasificación conservadora. Solo respuestas estructuradas de comandos anteriores

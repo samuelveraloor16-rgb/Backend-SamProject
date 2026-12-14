@@ -5,7 +5,7 @@ import type { CorreoDispatchRepository, EventoCorreo, ReservaCorreo } from '../.
 import { clasificarErrorCorreo, configuracionCorreo, Rf21Smtp } from './rf21-smtp';
 import { finalizarIoCorreo, identidadCorreo, iniciarIoCorreo, recuperarIoCorreo, registrarCorreo } from './prisma-correo-outbox';
 
-const env = { RF21_CORREO_ENABLED: 'true', RF21_SMTP_HOST: 'smtp.example.org', RF21_SMTP_PORT: '587',
+const env = { SMTP_CONFIG_SOURCE: 'RF21_LEGACY', RF21_CORREO_ENABLED: 'true', RF21_SMTP_HOST: 'smtp.example.org', RF21_SMTP_PORT: '587',
   RF21_SMTP_USER: 'service', RF21_SMTP_PASS: 'test-only', RF21_SMTP_FROM: 'avisos@example.org', RF21_SMTP_TLS: 'STARTTLS' };
 const evento: EventoCorreo = { claveUnica: 'com:c1:u1', usuarioId: 'u1', tareaId: 't1', comentarioId: 'c1',
   tipo: 'MENCION', ocurridoEn: new Date('2026-12-01T00:00:00Z') };

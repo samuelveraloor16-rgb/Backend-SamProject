@@ -42,7 +42,7 @@ const evidence = { acredita: async (id, email) => id === b.id && email === b.ema
 // Solo QA: no ratifica vigencia temporal ni verifica cuentas reales.
 const repo = () => new PrismaCorreoDispatchRepository(prisma, async () => true);
 const stream = nodemailer.createTransport({ streamTransport: true, buffer: true, newline: 'unix' });
-const env = { RF21_CORREO_ENABLED: 'true', RF21_SMTP_HOST: 'smtp.example.invalid', RF21_SMTP_PORT: '587',
+const env = { SMTP_CONFIG_SOURCE: 'RF21_LEGACY', RF21_CORREO_ENABLED: 'true', RF21_SMTP_HOST: 'smtp.example.invalid', RF21_SMTP_PORT: '587',
   RF21_SMTP_FROM: 'qa@example.invalid', RF21_SMTP_USER: 'qa', RF21_SMTP_PASS: 'synthetic-not-credential', RF21_SMTP_TLS: 'STARTTLS' };
 const provider = new Rf21Smtp(() => env, () => ({ sendMail: async mail => {
   assert.ok(mail.to.endsWith('@example.invalid'));
