@@ -244,6 +244,13 @@ model Tarea {
   proyectoId        String
   responsableId     String?
   tareaPadreId      String?
+  recurrenciaFrecuencia String @default("NO_REPETIR")
+  recurrenciaZonaHoraria String?
+  recurrenciaDiaAncla Int?
+  recurrenciaHoraAncla String?
+  /// Identidad escalar sin FK: eliminar/mover no bloquea cascadas ni borra historia.
+  recurrenciaOrigenId String? @unique
+  proximaTareaId String? @unique
   creadoEn          DateTime       @default(now())
   actualizadoEn     DateTime       @updatedAt
 

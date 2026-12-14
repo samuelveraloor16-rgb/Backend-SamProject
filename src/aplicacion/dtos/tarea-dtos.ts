@@ -14,6 +14,7 @@ import {
   MinLength,
 } from 'class-validator';
 import { PaginacionDto } from '../comun/paginacion';
+import { FRECUENCIAS, type FrecuenciaRecurrencia } from '../../dominio/tareas/recurrencia';
 import type {
   EstadoTarea,
   OrdenTareas,
@@ -67,6 +68,15 @@ export class CalendarioQueryDto extends PaginacionDto {
 }
 
 export class CrearTareaDto {
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsIn(FRECUENCIAS)
+  recurrencia?: FrecuenciaRecurrencia;
+
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsString()
+  @MaxLength(100)
+  zonaHoraria?: string;
+
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString({ message: 'El título es obligatorio' })
   @IsNotEmpty({ message: 'El título no puede estar vacío' })
@@ -102,6 +112,15 @@ export class CrearTareaDto {
 }
 
 export class ActualizarTareaDto {
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsIn(FRECUENCIAS)
+  recurrencia?: FrecuenciaRecurrencia;
+
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsString()
+  @MaxLength(100)
+  zonaHoraria?: string;
+
   @IsOptional()
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()

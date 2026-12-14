@@ -1,9 +1,12 @@
 // Puerto (Clean Architecture): tareas y subtareas. Los adaptadores concretos viven en infraestructura/.
+import type { FrecuenciaRecurrencia, ReglaRecurrencia } from '../tareas/recurrencia';
 
 export type EstadoTarea = 'PENDIENTE' | 'EN_CURSO' | 'HECHA';
 export type PrioridadTarea = 'BAJA' | 'MEDIA' | 'ALTA' | 'URGENTE';
 
 export interface TareaEntity {
+  recurrencia?: ReglaRecurrencia;
+  proximaTareaId?: string | null;
   id: string;
   titulo: string;
   descripcion: string | null;
@@ -49,6 +52,10 @@ export interface FiltrosTareas {
 }
 
 export interface DatosCrearTarea {
+  /** Procedencia HTTP: revalidar bajo lock si se activa recurrencia concurrentemente. */
+  fechaLimiteOffsetExplicito?: boolean;
+  recurrenciaFrecuencia?: FrecuenciaRecurrencia;
+  zonaHoraria?: string;
   titulo: string;
   descripcion?: string | null;
   prioridad: PrioridadTarea;
@@ -62,6 +69,9 @@ export interface DatosCrearTarea {
 /** Actualización genérica: NO puede cambiar `estado` ni `fechaFinalizacion`.
  * Esas columnas solo se modifican por `cambiarEstado`, junto con su evento RF22. */
 export interface DatosActualizarTarea {
+  fechaLimiteOffsetExplicito?: boolean;
+  recurrenciaFrecuencia?: FrecuenciaRecurrencia;
+  zonaHoraria?: string;
   titulo?: string | null;
   descripcion?: string | null;
   prioridad?: PrioridadTarea;

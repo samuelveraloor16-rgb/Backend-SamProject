@@ -465,6 +465,26 @@ describe('TareasService', () => {
       );
     });
   });
+  describe('recurrencia experimental', () => {
+    it('traslada configuración opcional al puerto y devuelve la regla sin calcularla', async () => {
+      const regla = { frecuencia: 'DIARIA' as const, zonaHoraria: 'UTC', diaAncla: 1, horaAncla: '10:00:00.000' };
+      tareas.crear.mockResolvedValue(tarea({ recurrencia: regla }));
+      const r = await service.crear('proy-1', 'user-1', { titulo: 'QA', recurrencia: 'DIARIA', zonaHoraria: 'UTC', fechaLimite: '2026-01-01T10:00:00Z' });
+      expect(tareas.crear).toHaveBeenCalledWith(expect.objectContaining({ recurrenciaFrecuencia: 'DIARIA', zonaHoraria: 'UTC', fechaLimite: new Date('2026-01-01T10:00:00Z') }), 'user-1');
+      expect(r.recurrencia).toEqual(regla);
+    });
+    it('rechaza fecha sin offset al crear o editar recurrencia activa', async () => {
+      await expect(service.crear('proy-1', 'user-1', { titulo: 'QA', recurrencia: 'DIARIA', zonaHoraria: 'UTC', fechaLimite: '2026-01-01' })).rejects.toBeInstanceOf(BadRequestException);
+      tareas.buscarPorId.mockResolvedValue(tarea({ recurrencia: { frecuencia: 'DIARIA', zonaHoraria: 'UTC', diaAncla: 1, horaAncla: '10:00:00.000' } }));
+      await expect(service.actualizar('tar-1', 'user-1', { fechaLimite: '2026-01-01T10:00:00' })).rejects.toBeInstanceOf(BadRequestException);
+      expect(tareas.crear).not.toHaveBeenCalled(); expect(tareas.actualizar).not.toHaveBeenCalled();
+    });
+    it('permite patch sólo para desactivar y conserva endpoint de estado', async () => {
+      tareas.buscarPorId.mockResolvedValue(tarea()); tareas.actualizar.mockResolvedValue(tarea());
+      await service.actualizar('tar-1', 'user-1', { recurrencia: 'NO_REPETIR' });
+      expect(tareas.actualizar).toHaveBeenCalledWith('tar-1', expect.objectContaining({ recurrenciaFrecuencia: 'NO_REPETIR' }), 'user-1');
+    });
+  });
 });
 
 describe('ordenarTareas (RF-16)', () => {

@@ -41,6 +41,8 @@ import {
 } from '../dtos/tarea-dtos';
 
 export interface TareaPublica {
+  recurrencia?: TareaCompleta['recurrencia'];
+  proximaTareaId?: string | null;
   id: string;
   titulo: string;
   descripcion: string | null;
@@ -60,6 +62,8 @@ export interface TareaPublica {
 
 export function aTareaPublica(t: TareaCompleta): TareaPublica {
   return {
+    recurrencia: t.recurrencia,
+    proximaTareaId: t.proximaTareaId,
     id: t.id,
     titulo: t.titulo,
     descripcion: t.descripcion,
@@ -176,6 +180,7 @@ export class TareasService {
     dto: CrearTareaDto,
   ): Promise<TareaPublica> {
     const proyecto = await this.exigirProyectoEscribible(proyectoId, usuarioId);
+    this.validarFechaRecurrente(dto.fechaLimite, dto.recurrencia);
     const titulo = dto.titulo?.trim();
     if (!titulo) {
       throw new BadRequestException('El título no puede estar vacío');
@@ -195,6 +200,9 @@ export class TareasService {
       proyectoId,
       tareaPadreId: null,
       etiquetasIds,
+      recurrenciaFrecuencia: dto.recurrencia,
+      zonaHoraria: dto.zonaHoraria,
+      fechaLimiteOffsetExplicito: dto.fechaLimite ? /T.*(?:Z|[+-]\d{2}:\d{2})$/i.test(dto.fechaLimite) : undefined,
     }, usuarioId);
     return aTareaPublica(tarea);
   }
@@ -222,6 +230,7 @@ export class TareasService {
     dto: ActualizarTareaDto,
   ): Promise<TareaPublica> {
     const tarea = await this.exigirTareaEscribible(id, usuarioId);
+    this.validarFechaRecurrente(dto.fechaLimite, dto.recurrencia ?? tarea.recurrencia?.frecuencia);
     const proyecto = await this.proyectos.buscarPorId(tarea.proyectoId);
     if (!proyecto) {
       throw new NotFoundException('Proyecto no encontrado');
@@ -232,7 +241,9 @@ export class TareasService {
       dto.prioridad === undefined &&
       dto.fechaLimite === undefined &&
       dto.responsableId === undefined &&
-      dto.etiquetas === undefined
+      dto.etiquetas === undefined &&
+      dto.recurrencia === undefined &&
+      dto.zonaHoraria === undefined
     ) {
       throw new BadRequestException('No hay cambios que aplicar');
     }
@@ -250,6 +261,9 @@ export class TareasService {
         : undefined;
 
     const actualizada = await this.tareas.actualizar(id, {
+      recurrenciaFrecuencia: dto.recurrencia,
+      zonaHoraria: dto.zonaHoraria,
+      fechaLimiteOffsetExplicito: dto.fechaLimite ? /T.*(?:Z|[+-]\d{2}:\d{2})$/i.test(dto.fechaLimite) : undefined,
       ...(dto.titulo !== undefined ? { titulo: dto.titulo.trim() } : {}),
       ...(dto.descripcion !== undefined ? { descripcion: dto.descripcion } : {}),
       ...(dto.prioridad !== undefined ? { prioridad: dto.prioridad } : {}),
@@ -387,6 +401,11 @@ export class TareasService {
   }
 
   // ---------- helpers ----------
+  private validarFechaRecurrente(fecha: string | null | undefined, frecuencia: string | undefined) {
+    if (fecha && frecuencia && frecuencia !== 'NO_REPETIR' && !/T.*(?:Z|[+-]\d{2}:\d{2})$/i.test(fecha)) {
+      throw new BadRequestException('La fecha recurrente requiere instante ISO 8601 con offset explícito');
+    }
+  }
 
   private async exigirProyecto(id: string): Promise<ProyectoConMiembros> {
     const p = await this.proyectos.buscarPorId(id);

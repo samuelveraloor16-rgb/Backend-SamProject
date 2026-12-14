@@ -1,7 +1,7 @@
 /** Allowlist §16.6 de escritores tipados: nunca sanea/acredita JSON legacy. */
 export const CAMPOS_EDITABLES = [
   'nombre', 'descripcion', 'fechaInicio', 'fechaFin', 'miembros', 'titulo',
-  'prioridad', 'fechaLimite', 'responsableId', 'etiquetas',
+  'prioridad', 'fechaLimite', 'responsableId', 'etiquetas', 'recurrencia',
 ] as const;
 export type CampoEditable = typeof CAMPOS_EDITABLES[number];
 

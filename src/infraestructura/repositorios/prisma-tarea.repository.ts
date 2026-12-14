@@ -22,6 +22,7 @@ import { registrarEventoFinalizacion } from './prisma-eventos-finalizacion';
 import { appendHistorial } from './prisma-historial-append';
 import { lockLedger, captureTaskReservations } from '../../adjuntos/infrastructure/transaction-helpers';
 import { camposModificados } from '../../dominio/historial/detalle';
+import { reglaRecurrencia, siguienteFecha, type ReglaRecurrencia } from '../../dominio/tareas/recurrencia';
 
 // Solo se reintenta una transacción que abandonamos explícitamente antes de escribir.
 class UbicacionCambio extends Error {}
@@ -33,6 +34,11 @@ const INCLUDE_COMPLETA = {
 } as const;
 
 type FilaCompleta = {
+  recurrenciaFrecuencia?: string;
+  recurrenciaZonaHoraria?: string | null;
+  recurrenciaDiaAncla?: number | null;
+  recurrenciaHoraAncla?: string | null;
+  proximaTareaId?: string | null;
   id: string;
   titulo: string;
   descripcion: string | null;
@@ -52,6 +58,8 @@ type FilaCompleta = {
 
 function aCompleta(t: FilaCompleta): TareaCompleta {
   return {
+    recurrencia: leerRegla(t),
+    proximaTareaId: t.proximaTareaId ?? null,
     id: t.id,
     titulo: t.titulo,
     descripcion: t.descripcion,
@@ -68,6 +76,24 @@ function aCompleta(t: FilaCompleta): TareaCompleta {
     etiquetas: t.etiquetas.map((e) => e.etiqueta),
     totalSubtareas: t._count.subtareas,
   };
+}
+
+function leerRegla(t: Pick<FilaCompleta, 'recurrenciaFrecuencia' | 'recurrenciaZonaHoraria' | 'recurrenciaDiaAncla' | 'recurrenciaHoraAncla'>): ReglaRecurrencia {
+  return { frecuencia: (t.recurrenciaFrecuencia ?? 'NO_REPETIR') as ReglaRecurrencia['frecuencia'], zonaHoraria: t.recurrenciaZonaHoraria ?? null, diaAncla: t.recurrenciaDiaAncla ?? null, horaAncla: t.recurrenciaHoraAncla ?? null };
+}
+function columnasRegla(r: ReglaRecurrencia) {
+  return { recurrenciaFrecuencia: r.frecuencia, recurrenciaZonaHoraria: r.zonaHoraria, recurrenciaDiaAncla: r.diaAncla, recurrenciaHoraAncla: r.horaAncla };
+}
+function configurarRegla(datos: DatosActualizarTarea, actual?: FilaCompleta): ReglaRecurrencia {
+  const previa = actual ? leerRegla(actual) : undefined;
+  const frecuencia = datos.recurrenciaFrecuencia ?? previa?.frecuencia ?? 'NO_REPETIR';
+  if (frecuencia !== 'NO_REPETIR' && datos.fechaLimite && datos.fechaLimiteOffsetExplicito === false) throw new BadRequestException('La fecha recurrente requiere instante ISO 8601 con offset explícito');
+  if (actual?.tareaPadreId && (datos.recurrenciaFrecuencia !== undefined || datos.zonaHoraria !== undefined)) throw new BadRequestException('Las subtareas no admiten recurrencia');
+  if (datos.zonaHoraria !== undefined && frecuencia === 'NO_REPETIR') throw new BadRequestException('zonaHoraria requiere recurrencia activa');
+  if (previa && frecuencia === previa.frecuencia && (datos.zonaHoraria === undefined || datos.zonaHoraria === previa.zonaHoraria) && datos.fechaLimite === undefined) return previa;
+  const fecha = datos.fechaLimite === undefined ? actual?.fechaLimite ?? null : datos.fechaLimite;
+  try { return reglaRecurrencia(frecuencia, datos.zonaHoraria ?? previa?.zonaHoraria, fecha ?? null); }
+  catch (error) { throw new BadRequestException((error as Error).message); }
 }
 
 /** RF-18: WHERE del calendario — sin subtareas, proyectos NO archivados del espacio (la Bandeja se incluye). Exportado para tests. */
@@ -194,8 +220,10 @@ export class PrismaTareaRepository implements TareaRepository {
       if (!proyectos[0]) throw new NotFoundException('Proyecto no encontrado');
       await this.autorizar(tx, proyectos[0].espacioId, usuarioId, datos.responsableId);
       if (proyectos[0].archivado) throw new BadRequestException('El proyecto está archivado');
+      const regla = configurarRegla(datos);
       const creada = await tx.tarea.create({
         data: {
+          ...columnasRegla(regla),
           titulo: datos.titulo,
           descripcion: datos.descripcion ?? null,
           prioridad: datos.prioridad,
@@ -222,6 +250,7 @@ export class PrismaTareaRepository implements TareaRepository {
   }
 
   crearSubtareaAutorizada(datos: DatosCrearTarea, usuarioId: string): Promise<TareaCompleta> {
+    if (datos.recurrenciaFrecuencia !== undefined || datos.zonaHoraria !== undefined) throw new BadRequestException('Las subtareas no admiten recurrencia');
     return this.conUbicacionActual(datos.tareaPadreId!, usuarioId, () => this.prisma.$transaction(async tx => {
       const inicial = await tx.tarea.findUnique({ where: { id: datos.tareaPadreId! }, select: { proyectoId: true } });
       if (!inicial) throw new NotFoundException('Tarea no encontrada');
@@ -258,9 +287,14 @@ export class PrismaTareaRepository implements TareaRepository {
       if (filas[0].proyectoId !== inicial.proyectoId) throw new UbicacionCambio();
       if (proyectos[0].archivado) throw new BadRequestException('El proyecto está archivado');
       const anterior = await tx.tarea.findUniqueOrThrow({ where: { id }, include: { etiquetas: true } });
+      const regla = configurarRegla(datos, anterior as unknown as FilaCompleta);
       const cambios = camposModificados({ ...anterior, etiquetas: anterior.etiquetas.map(e => e.etiquetaId) }, { ...datos, titulo: datos.titulo ?? undefined, ...(datos.etiquetasIds === undefined ? {} : { etiquetas: datos.etiquetasIds }) });
+      // El contrato de auditoría publica nombres, nunca valores de configuración.
+      const indiceRegla = cambios.indexOf('recurrencia');
+      if (indiceRegla >= 0) cambios.splice(indiceRegla, 1);
+      if (JSON.stringify(leerRegla(anterior)) !== JSON.stringify(regla)) cambios.push('recurrencia');
       if (!cambios.length) return aCompleta(await tx.tarea.findUniqueOrThrow({ where: { id }, include: INCLUDE_COMPLETA }) as FilaCompleta);
-      const data: Record<string, unknown> = {};
+      const data: Record<string, unknown> = { ...columnasRegla(regla) };
       if (datos.titulo !== undefined && datos.titulo !== null) data.titulo = datos.titulo;
       if (datos.descripcion !== undefined) data.descripcion = datos.descripcion;
       if (datos.prioridad !== undefined) data.prioridad = datos.prioridad;
@@ -339,6 +373,31 @@ export class PrismaTareaRepository implements TareaRepository {
           contable: hijos.length === 0,
           ocurridoEn,
         });
+      }
+
+      if (estado === 'HECHA') {
+        const original = (await tx.tarea.findUnique({ where: { id } }))!; // Existencia protegida por FOR UPDATE.
+        const regla = leerRegla(original);
+        if (regla.frecuencia !== 'NO_REPETIR' && !original.proximaTareaId) {
+          if (original.tareaPadreId || !original.fechaLimite) throw new BadRequestException('Regla de recurrencia inválida');
+          // Membresía actual bloqueada: no copiar asignación revocada ni otorgar acceso.
+          let responsableId: string | null = null;
+          if (original.responsableId) {
+            await tx.$queryRaw`SELECT "id" FROM "usuarios" WHERE "id" = ${original.responsableId} FOR KEY SHARE`;
+            const miembros = await tx.$queryRaw<{ usuarioId: string }[]>`SELECT "usuarioId" FROM "membresias" WHERE "usuarioId" = ${original.responsableId} AND "espacioId" = ${proyectos[0].espacioId} FOR SHARE`;
+            if (miembros.length) responsableId = original.responsableId;
+          }
+          const etiquetas = await tx.$queryRaw<{ id: string }[]>`SELECT e."id" FROM "etiquetas" e JOIN "tarea_etiquetas" te ON te."etiquetaId"=e."id" WHERE te."tareaId"=${id} AND e."espacioId"=${proyectos[0].espacioId} ORDER BY e."id" FOR SHARE OF e`;
+          const next = await tx.tarea.create({ data: {
+            titulo: original.titulo, descripcion: original.descripcion, prioridad: original.prioridad,
+            proyectoId: original.proyectoId, responsableId, fechaLimite: siguienteFecha(original.fechaLimite, regla),
+            ...columnasRegla(regla), recurrenciaOrigenId: id,
+          } });
+          if (etiquetas.length) await tx.tareaEtiqueta.createMany({ data: etiquetas.map(e => ({ tareaId: next.id, etiquetaId: e.id })) });
+          await tx.tarea.update({ where: { id }, data: { proximaTareaId: next.id } });
+          await appendHistorial(tx, { entidad: 'TAREA', entidadId: next.id, tareaId: next.id, proyectoId: original.proyectoId, espacioId: proyectos[0].espacioId, usuarioId }, 'CREADO');
+          await this.encolarAsignacion(tx, next.id, null, responsableId, usuarioId);
+        }
       }
 
       const completa = await tx.tarea.findUnique({ where: { id }, include: INCLUDE_COMPLETA });
