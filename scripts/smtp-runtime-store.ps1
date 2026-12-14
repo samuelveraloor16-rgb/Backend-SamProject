@@ -126,11 +126,26 @@ function Assert-SmtpMetro([string]$Base) {
     if($p.Name -ine 'node.exe' -or -not $p.CommandLine -or $p.CommandLine -notmatch 'Frontend-SamProject' -or
        $o.Sid -ne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value){throw 'SMTP_METRO_OWNER_DENIED'}
 }
-function Invoke-SmtpHelper([string]$Action,[string]$InputJson) {
+function Resolve-SmtpInstalledScripts([string]$LibraryDirectory) {
+    $directory=[IO.Path]::GetFullPath($LibraryDirectory)
+    $tree=Split-Path $directory -Parent
+    $publication=Split-Path $tree -Parent
+    if((Split-Path $directory -Leaf) -cne 'scripts'){throw 'SMTP_LIBRARY_LOCATION_DENIED'}
+    if((Split-Path $tree -Leaf) -ceq 'tree' -and (Split-Path $publication -Leaf) -ceq 'publicacion-20261211'){
+        $artifacts=Split-Path $publication -Parent
+        if((Split-Path $artifacts -Leaf) -cne '.artifacts'){throw 'SMTP_LIBRARY_LOCATION_DENIED'}
+        return Join-Path (Split-Path $artifacts -Parent) 'scripts'
+    }
+    # Biblioteca ya instalada: no inferir otra raiz ni usar cwd/env/argv como fallback.
+    return $directory
+}
+function Invoke-SmtpHelper([string]$Action,[string]$InputJson,[switch]$InstalledCode) {
     $psi=[Diagnostics.ProcessStartInfo]::new();$child=$null
     try {
         $psi.FileName=(Get-Command node.exe -CommandType Application).Source
-        $psi.Arguments='"'+(Join-Path $PSScriptRoot 'smtp-runtime.cjs')+'" '+$Action
+        $helperDirectory=$PSScriptRoot
+        if($InstalledCode){$helperDirectory=Resolve-SmtpInstalledScripts $PSScriptRoot}
+        $psi.Arguments='"'+(Join-Path $helperDirectory 'smtp-runtime.cjs')+'" '+$Action
         $psi.UseShellExecute=$false;$psi.CreateNoWindow=$true;$psi.RedirectStandardInput=$true;$psi.RedirectStandardOutput=$true;$psi.RedirectStandardError=$true
         $psi.EnvironmentVariables.Clear()
         foreach($k in @('SystemRoot','WINDIR','COMSPEC','PATH')){$v=[Environment]::GetEnvironmentVariable($k,'Process');if($null -ne $v){$psi.EnvironmentVariables[$k]=$v}}
@@ -146,12 +161,13 @@ function Read-SmtpRuntimeVariables {
     try {
         $store=[SamSmtpStore]::new($false)
         if(-not $store.Exists){return $null}
-        foreach($f in @('smtp-runtime.cjs','smtp-runtime-store.ps1','smtp-runtime-config.cjs','groq-custodia.ps1')){[SamSmtpStore]::CheckCode((Join-Path $PSScriptRoot $f))}
-        Invoke-SmtpHelper 'integridad' '{}'
+        $installedDirectory=Resolve-SmtpInstalledScripts $PSScriptRoot
+        foreach($f in @('smtp-runtime.cjs','smtp-runtime-store.ps1','smtp-runtime-config.cjs','groq-custodia.ps1')){[SamSmtpStore]::CheckCode((Join-Path $installedDirectory $f))}
+        Invoke-SmtpHelper 'integridad' '{}' -InstalledCode
         $cipher=$store.Read()
         $plain=[Security.Cryptography.ProtectedData]::Unprotect($cipher,[Text.Encoding]::UTF8.GetBytes('samproject-smtp-rf03-v1'),[Security.Cryptography.DataProtectionScope]::CurrentUser)
         $json=[Text.Encoding]::UTF8.GetString($plain)
-        Invoke-SmtpHelper 'validar' $json
+        Invoke-SmtpHelper 'validar' $json -InstalledCode
         $data=ConvertFrom-Json -InputObject $json
         return @{SMTP_CONFIG_SOURCE='SHARED';SMTP_HOST='smtp-relay.brevo.com';SMTP_PORT='587';SMTP_SECURE='false';
             SMTP_USER=[string]$data.login;SMTP_PASS=[string]$data.clave;SMTP_FROM=[string]$data.from;FRONTEND_URL=[string]$data.frontend;

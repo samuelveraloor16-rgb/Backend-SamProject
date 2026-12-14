@@ -1,5 +1,7 @@
 # RF03: provisión persistente SMTP y hook del worker
 
+**Bloqueo de seguridad posterior:** `RAIZ_PRIVADA_PROPUESTA.md` documenta la ACE Modify de Usuarios en el árbol Desktop y una raíz privada candidata. No ejecutar la secuencia de Aplicar de este informe mientras ese límite no se resuelva mediante instalación autenticada. La corrección de resolución de fuente/instalación no elimina este bloqueo ni actualiza por sí sola archivos ya instalados.
+
 ## Estado: código preparado; todavía NO activado
 
 Este procedimiento sustituye el validador descartable como vía propuesta de provisión. Reutiliza el adaptador y validador compartido de eabb7db. No declara que Brevo esté autenticado ni que se haya enviado un correo. Esta entrega solo hizo laboratorio sintético offline.
