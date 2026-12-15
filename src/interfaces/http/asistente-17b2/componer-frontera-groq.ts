@@ -19,6 +19,8 @@ import { fuentesRetenidas17A } from '../../../infraestructura/repositorios/fuent
 import { prismaControlado17A } from '../../../infraestructura/repositorios/prisma-controlado-17a';
 import { PrismaCuotaAsistente17C } from '../../../infraestructura/repositorios/prisma-cuota-asistente-17c';
 import { PrismaCuotaReservas } from '../../../infraestructura/repositorios/prisma-cuota-reservas';
+import { PrismaConsultaDurable } from '../../../infraestructura/repositorios/prisma-consulta-durable';
+import { huellaAccesoProyecto } from '../../../infraestructura/repositorios/huella-acceso-proyecto';
 import { Guarda17A } from '../../../aplicacion/asistente/guarda-17a';
 import { presentarRespuestaGroq } from '../../../aplicacion/asistente/presentar-respuesta-groq';
 import { prepararConsultaProyecto } from '../../../aplicacion/asistente/preparar-consulta-proyecto';
@@ -58,6 +60,8 @@ export function componerFronteraGroq(deps: {
          fallbackAutomatico: deps.fallbackAutomatico,
            cuotaLocal: new PrismaCuotaAsistente17C(deps.prisma, c.limites.consultasDia),
             reservaLocal: new PrismaCuotaReservas(deps.prisma, c.limites.consultasDia),
+            durable: new PrismaConsultaDurable(deps.prisma),
+            huellaAcceso:(p,u,e)=>huellaAccesoProyecto(deps.prisma,p,u,e),
          prepararConsulta: async (pregunta, identidad, contexto, restante) => {
            // Un plan clásico ya validado conserva su vía rápida. Los planes ampliados
            // resuelven nombres/ambigüedad antes de admitir, nunca con credenciales del texto.

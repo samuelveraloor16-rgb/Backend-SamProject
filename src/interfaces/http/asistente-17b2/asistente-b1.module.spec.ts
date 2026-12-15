@@ -1,6 +1,8 @@
 import 'reflect-metadata';
 import type { Prisma } from '@prisma/client';
 import { DobleCuotaReservas } from './doble-cuota-reservas.fixture';
+import { DobleConsultaDurable } from './doble-consulta-durable.fixture';
+import { randomUUID } from 'node:crypto';
 import { INestApplication, Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
@@ -37,7 +39,7 @@ async function enviar(app: INestApplication, token?: string, raw = '{"pregunta":
   req.method = method; req.url = path; req.httpVersion = '1.1';
   req.httpVersionMajor = 1; req.httpVersionMinor = 1; req.complete = true;
   req.headers = { host: 'memoria.invalid', 'content-type': 'application/json',
-    'content-length': String(Buffer.byteLength(raw)) };
+    'content-length': String(Buffer.byteLength(raw)), 'idempotency-key':randomUUID() };
   if (token) req.headers.authorization = `Bearer ${token}`;
   const res = new ServerResponse(req); res.assignSocket(socket as Socket);
   const fin = new Promise<void>((done, reject) => {
@@ -85,7 +87,7 @@ describe('B1: barrera productiva y composición DI interna real, sin IO externo'
         finally { await app.close(); }
       }
       for (const file of ['src/app.module.ts', 'src/main.ts']) {
-        expect(readFileSync(resolve(file), 'utf8')).not.toMatch(/asistente-b1|prepararModuloInternoAsistenteB1|registroProductivoAsistenteB1|instalarTransportePrivado17B2/);
+        expect(readFileSync(resolve(file), 'utf8')).not.toMatch(/asistente-b1|prepararModuloInternoAsistenteB1|registroProductivoAsistenteB1/);
       }
     } finally {
       if (anterior === undefined) delete process.env.ASISTENTE_HABILITADO;
@@ -122,7 +124,9 @@ describe('B1: barrera productiva y composición DI interna real, sin IO externo'
       usuario = jest.fn().mockResolvedValue({ id: 'actor-b1', email: 'fixture@example.invalid', nombre: 'Fixture', tokenVersion: 1 });
       proyecto = jest.fn().mockResolvedValue({ espacioId: 'espacio-b1', espacio: { asistenteActivo: true } });
       const ledger=new DobleCuotaReservas(()=>consumidas,n=>{consumidas=n;});
+      const durable=new DobleConsultaDurable(()=>consumidas,n=>{consumidas=n;});
       reserva = jest.fn(async (sql:Prisma.Sql)=>{
+        const d=durable.query(sql);if(d!==undefined)return d;
         const r=ledger.query(sql);
         if(r===undefined)throw Error('SQL_DOBLE_NO_DEFINIDO');
         return sql.sql.includes('INSERT INTO "cuotas_asistente_diarias"')?[{...(r[0] as object),retryAfterSegundos:123}]:r;
@@ -130,14 +134,14 @@ describe('B1: barrera productiva y composición DI interna real, sin IO externo'
       // Doble de DRIVER SQL, NO repositorio/cuota en memoria: ninguna garantía de durabilidad.
       transaccion = jest.fn(async (fn: (tx: unknown) => Promise<unknown>) => {
         txAbierta = true;
-        try { return await fn({ $executeRaw: async(q:Prisma.Sql)=>ledger.execute(q)??0, $queryRaw: reserva }); }
+        try { return await fn({ $executeRaw: async(q:Prisma.Sql)=>durable.execute(q)??ledger.execute(q)??0, $queryRaw: reserva }); }
         finally { txAbierta = false; }
       });
       const module = await Test.createTestingModule({
         imports: [prepararModuloInternoAsistenteB1(true), ThrottlerModule.forRoot([{ name: 'default', ttl: 60000, limit: 100 }])],
         providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
       }).overrideProvider(PrismaService).useValue({ usuario: { findUnique: usuario },
-        proyecto: { findFirst: proyecto }, $transaction: transaccion })
+        proyecto: { findFirst: proyecto }, $queryRaw:reserva,$transaction: transaccion })
         .overrideProvider(ConfigService).useValue(new ConfigService({ JWT_SECRET: secreto })).compile();
       app = module.createNestApplication({ logger: false, bodyParser: false });
       app.setGlobalPrefix('api/v1');
@@ -161,19 +165,20 @@ describe('B1: barrera productiva y composición DI interna real, sin IO externo'
       finally { await app.close(); }
     });
     it('consumo GET reusa JWT, solo propio, sin proveedor/tools/reserva ni consulta de proyectos', async () => {
-      reserva.mockImplementation((sql: { text: string }) => {
+      consumidas=2;const original=reserva.getMockImplementation()!;
+      reserva.mockImplementation((sql: Prisma.Sql) => {
         if (sql.text.includes(' AS refill')) return [{ dia: '2026-12-07', refill: '2026-12-08T00:00:00.000Z', retry: 100 }];
         if (sql.text.includes('UPDATE "cuotas_asistente_reservas"')) return [];
-        return [{ consultas: 2, usuario: 4n, global: 4n, inciertas: 0, confirmados: 4n }];
+        if(sql.text.includes(' AS consultas'))return [{ consultas: 2, usuario: 4n, global: 4n, inciertas: 0, confirmados: 4n }];
+        return original(sql);
       });
       const r = await enviar(app, token, '', '/api/v1/asistente/consumo', 'GET');
       expect(r.status).toBe(200); expect(r.body).toMatchObject({ proveedorActivo: false,
         consultas: { consumidas: 2 }, tokens: { cargadosOReservados: 4, realesConfirmados: 4 } });
       expect(proyecto).not.toHaveBeenCalled(); expect(proveedor).not.toHaveBeenCalled();
       for (const [sql] of reserva.mock.calls as Array<[{ text: string; values: unknown[] }]>) {
-        expect(sql.text).not.toMatch(/INSERT|DELETE/);
-        if(sql.text.includes('UPDATE'))expect(sql.text).toContain('"venceEn"<=clock_timestamp()');
-        expect(sql.values.every(v => v === 'actor-b1' || v === '2026-12-07')).toBe(true);
+        expect(sql.text).not.toMatch(/INSERT INTO asistente_peticiones|DELETE/);
+        if(sql.text.trimStart().startsWith('UPDATE'))expect(sql.text).toMatch(/venceEn/);
       }
     });
     it('consumo sin JWT401 y usuarioId de cliente400: ninguna lectura', async () => {
@@ -189,20 +194,19 @@ describe('B1: barrera productiva y composición DI interna real, sin IO externo'
     it('proveedor OFF real pasa por JWT, acceso, reserva y17A; falla503 y libera una sola consulta', async () => {
       const w = await enviar(app, token); seguro(w, 503);
       expect(w.body).toEqual({ statusCode: 503, message: 'Servicio no disponible', error: 'Service Unavailable' });
-      expect(transaccion).toHaveBeenCalledTimes(2);expect(consumidas).toBe(0);
+      expect(transaccion).toHaveBeenCalledTimes(3);expect(consumidas).toBe(0);
       expect(proveedor).toHaveBeenCalledTimes(1); expect(txAbierta).toBe(false);
       expect(usuario.mock.calls.length).toBeGreaterThanOrEqual(3);
       expect(proyecto.mock.calls.length).toBeGreaterThanOrEqual(2);
-      const sql = reserva.mock.calls.find(([q]:[Prisma.Sql])=>q.sql.includes('INSERT INTO "cuotas_asistente_diarias"'))![0] as Prisma.Sql;
-      expect(sql.values).toContain('actor-b1'); expect(sql.sql).toContain('"consumidas" < 10');
+      const sql = reserva.mock.calls.find(([q]:[Prisma.Sql])=>q.sql.includes('FROM asistente_ventanas')&&q.sql.includes('FOR UPDATE'))![0] as Prisma.Sql;
+      expect(sql.values).toContain('actor-b1');expect(sql.sql).toContain('FOR UPDATE');
     });
     it('429 nace de cuotaPrisma real; Retry-After y proveedor no invocado', async () => {
-      const original=reserva.getMockImplementation()!;
-      reserva.mockImplementation((q:Prisma.Sql)=>q.sql.includes('INSERT INTO "cuotas_asistente_diarias"')?Promise.resolve([{admitida:false,retryAfterSegundos:123}]):original(q));
+      consumidas=10;
       const w = await enviar(app, token); seguro(w, 429);
-      expect(w.headers['retry-after']).toBe('123');
+      expect(w.headers['retry-after']).toBe('43200');
       expect(w.body).toEqual({ statusCode: 429, message: 'Límite de consultas del asistente alcanzado', error: 'Too Many Requests' });
-      expect(proveedor).not.toHaveBeenCalled(); expect(transaccion).toHaveBeenCalledTimes(1);
+      expect(proveedor).not.toHaveBeenCalled(); expect(transaccion).toHaveBeenCalledTimes(2);
     });
     it('commit incierto en driver real->cuotaPrisma->admisión->503, sin retry ni proveedor', async () => {
       transaccion.mockRejectedValue(new Error('SECRETO commit SQL testigo'));
@@ -232,9 +236,10 @@ describe('B1: barrera productiva y composición DI interna real, sin IO externo'
       expect(transaccion).not.toHaveBeenCalled(); expect(proveedor).not.toHaveBeenCalled();
     });
     it('revalidación17A real detecta revocación tras reserva:404 sin proveedor y con liberación', async () => {
-      proyecto.mockResolvedValueOnce({ espacioId: 'espacio-b1', espacio: { asistenteActivo: true } }).mockResolvedValue(null);
+      proyecto.mockResolvedValueOnce({ espacioId: 'espacio-b1', espacio: { asistenteActivo: true } })
+        .mockResolvedValueOnce({ espacioId: 'espacio-b1', espacio: { asistenteActivo: true } }).mockResolvedValue(null);
       const w = await enviar(app, token); seguro(w, 404);
-      expect(transaccion).toHaveBeenCalledTimes(2); expect(proveedor).not.toHaveBeenCalled();expect(consumidas).toBe(0);
+      expect(transaccion).toHaveBeenCalledTimes(3); expect(proveedor).not.toHaveBeenCalled();expect(consumidas).toBe(0);
     });
     it('fallo inesperado controlador pasa por filtro privado500 sin log ni causa', async () => {
       jest.spyOn(app.get<FronteraAsistente17B2>(FRONTERA_17B2), 'consultar').mockImplementation(() => { throw new Error('SECRETO stack testigo'); });

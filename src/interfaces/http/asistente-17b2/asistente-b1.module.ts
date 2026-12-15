@@ -9,6 +9,8 @@ import { PrismaUsuarioRepository } from '../../../infraestructura/repositorios/p
 import { PrismaAccesoResumenProyecto } from '../../../infraestructura/repositorios/prisma-acceso-resumen-proyecto';
 import { PrismaCuotaAsistente17C } from '../../../infraestructura/repositorios/prisma-cuota-asistente-17c';
 import { PrismaCuotaReservas } from '../../../infraestructura/repositorios/prisma-cuota-reservas';
+import { PrismaConsultaDurable } from '../../../infraestructura/repositorios/prisma-consulta-durable';
+import { huellaAccesoProyecto } from '../../../infraestructura/repositorios/huella-acceso-proyecto';
 import { componerAsistente17A } from '../../../infraestructura/repositorios/componer-asistente-17a';
 import { JwtIdentidadAsistente } from '../../../infraestructura/seguridad/jwt-identidad-asistente';
 import { ProveedorNoConfigurado17B2 } from '../../../infraestructura/seguridad/proveedor-no-configurado-17b2';
@@ -67,6 +69,8 @@ export function prepararModuloInternoAsistenteB1(habilitado: unknown = false): D
           acceso: PrismaAccesoResumenProyecto, cuota: PrismaCuotaAsistente17C,
           proveedor: ProveedorNoConfigurado17B2) => new FronteraAsistente17B2({
           identidad: token => new JwtIdentidadAsistente(jwt, usuarios, () => token), acceso, cuota, reservaLocal: new PrismaCuotaReservas(prisma),
+          durable: new PrismaConsultaDurable(prisma),
+          huellaAcceso:(p,u,e)=>huellaAccesoProyecto(prisma,p,u,e),
           verificarConsentimiento: async () => undefined, // Proveedor OFF, sin egreso ni aceptación automática.
           crear: (identidad, contexto, deadlineTotalMs) => componerAsistente17A(prisma, identidad,
             acceso, contexto, proveedor, { maxIteraciones: 3, deadlineTotalMs }),

@@ -20,6 +20,8 @@ export function consultaMiDia(usuarioId: string, q: ConsultaMiDia) {
       CROSS JOIN limites l
       WHERE t."responsableId" = ${usuarioId} AND t.estado <> 'HECHA'
         AND p."eliminadoEn" IS NULL AND NOT p.archivado
+        ${q.soloAsistente ? Prisma.sql`AND e."asistenteActivo"=true` : Prisma.empty}
+        ${q.proyectos ? q.proyectos.length ? Prisma.sql`AND p.id IN (${Prisma.join(q.proyectos)})` : Prisma.sql`AND false` : Prisma.empty}
         AND EXISTS (SELECT 1 FROM membresias m WHERE m."espacioId" = e.id AND m."usuarioId" = ${usuarioId})
         AND (t."tareaPadreId" IS NULL OR EXISTS (
           SELECT 1 FROM tareas padre WHERE padre.id = t."tareaPadreId"

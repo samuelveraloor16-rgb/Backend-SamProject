@@ -44,6 +44,8 @@ import { TareasService } from '../../../aplicacion/tareas/tareas.service';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import type { Prisma } from '@prisma/client';
 import { DobleCuotaReservas } from './doble-cuota-reservas.fixture';
+import { DobleConsultaDurable } from './doble-consulta-durable.fixture';
+import { randomUUID } from 'node:crypto';
 const ejecutarCapturaReal = CapturaHerramientas17A.prototype.ejecutar;
 
 /** HTTP Nest/Express real sobre Duplex RAM: ni sockets/red, ni BD real. */
@@ -55,7 +57,7 @@ async function enviar(app: INestApplication, token: string | null, pregunta: str
   const req = new IncomingMessage(socket as Socket);
   req.method = lectura ? 'GET' : 'POST'; req.url = lectura ?? `/api/v1/proyectos/${proyecto}/asistente/consultas`; req.httpVersion = '1.1';
   req.httpVersionMajor = 1; req.httpVersionMinor = 1; req.complete = true;
-  req.headers = { host: 'memoria.local', 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(contenido)), ...headersExtra };
+  req.headers = { host: 'memoria.local', 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(contenido)), 'idempotency-key':randomUUID(), ...headersExtra };
   if (token) req.headers.authorization = `Bearer ${token}`;
   const res = new ServerResponse(req); res.assignSocket(socket as Socket);
   const terminado = new Promise<void>((ok, fail) => {
@@ -117,7 +119,9 @@ describe('Entrada actual Groq híbrida, métricas reales y dependencias externas
     proveedor = jest.spyOn(ProveedorGroqChat.prototype, 'responder').mockRejectedValue(new Error('PROVEEDOR_CAIDO'));
     transporte = jest.spyOn(TransporteGroqHttps.prototype, 'enviar').mockRejectedValue(new Error('NO_RED'));
     const ledger = new DobleCuotaReservas(() => consumidas, n => { consumidas = n; });
+    const durable = new DobleConsultaDurable(() => consumidas,n=>{consumidas=n;});
     query = jest.fn(async (sql: Prisma.Sql) => {
+      const d=durable.query(sql);if(d!==undefined)return d;
       const r = ledger.query(sql); if (r !== undefined) return r;
       if (sql.sql.includes('FOR SHARE')) return aceptado ? [{ version: VERSION_AVISO_GROQ }] : [];
       if (sql.sql.includes('cuotas_asistente_diarias')) {
@@ -127,7 +131,7 @@ describe('Entrada actual Groq híbrida, métricas reales y dependencias externas
       if (sql.sql.includes('SELECT EXISTS')) return [{ vigente: aceptado }];
       throw new Error('SQL NO PERMITIDO EN DOBLE');
     });
-    execute = jest.fn(async (sql: Prisma.Sql) => ledger.execute(sql) ?? 0);
+    execute = jest.fn(async (sql: Prisma.Sql) => durable.execute(sql)??ledger.execute(sql) ?? 0);
     db = { $queryRaw: query, $executeRaw: execute,
       $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn({ $queryRaw: query, $executeRaw: execute }) } as unknown as PrismaService;
     const config = leerConfigGroq({ AI_PROVIDER: 'groq', AI_BASE_URL: GROQ_BASE_URL, AI_MODEL: GROQ_MODEL,
@@ -456,7 +460,7 @@ describe('Entrada actual Groq híbrida, métricas reales y dependencias externas
   });
   test('reloj de cuota inválido falla cerrado sin incrementar ni leer métricas', async () => {
     aceptado = false;
-    query.mockImplementationOnce(async () => [{ vigente: true }]);
+    const original=query.getMockImplementation()!;query.mockImplementation(async(s:Prisma.Sql)=>s.sql==='SELECT clock_timestamp() AS ahora'?[{ahora:'RELOJ_INVALIDO'}]:original(s));
     expect((await enviar(app, token, 'total de tareas')).status).toBe(503);
     expect(consumidas).toBe(0); expect(PrismaResumenRetenido17A.prototype.leerInstantaneaVisible).not.toHaveBeenCalled(); sinGroq();
   });
@@ -470,9 +474,9 @@ describe('Entrada actual Groq híbrida, métricas reales y dependencias externas
   });
   test('cuota SQL usa límite configurado10, bloqueo y solo contador compartido', async () => {
     expect((await enviar(app, token, 'total de tareas')).status).toBe(200);
-    const cuota = query.mock.calls.find(([sql]: [{sql:string}]) => sql.sql.includes('cuotas_asistente_diarias'));
-    expect(cuota?.[0].sql).toContain('< 10');
-    expect(execute.mock.calls.some(([sql]: [{sql:string}]) => sql.sql.includes('LOCK TABLE "cuotas_asistente_diarias"'))).toBe(true);
+    expect(execute.mock.calls.filter(([sql]: [{sql:string}]) => sql.sql.includes('UPDATE asistente_ventanas SET consumidas=consumidas+1'))).toHaveLength(1);
+    expect(execute.mock.calls.some(([sql]: [{sql:string}]) => sql.sql.includes('LOCK TABLE cuotas_asistente_diarias'))).toBe(true);
+    expect(query.mock.calls.some(([sql]:[{sql:string}])=>sql.sql.includes("SET estado='CONFIRMADA'"))).toBe(true);
     sinGroq();
   });
   test('fallback conserva gate remoto antes de reserva', async () => {
@@ -504,7 +508,7 @@ describe('Entrada actual Groq híbrida, métricas reales y dependencias externas
     if (motivo === 'TPM') fuente.tokensMinuto = 8000n;
     const anterior = query.getMockImplementation()!;
     query.mockImplementation(async (sql: { sql: string }) => {
-      if (sql.sql.includes('WITH r AS')) return [{ instante: new Date('2026-12-10T12:00:00Z'), dia: '2026-12-10', refill: '2026-12-11T00:00:00.000Z', retry: 43200 }];
+      if (sql.sql.includes('WITH r AS')&&sql.sql.includes(' AS refill')) return [{ instante: new Date('2026-12-10T12:00:00Z'), dia: '2026-12-10', refill: '2026-12-11T00:00:00.000Z', retry: 43200 }];
       if (sql.sql.includes('"cuarentenaSegundos" AS segundos')) return [{ segundos: 300 }];
       if (sql.sql.includes('AS consultas')) return [{ consultas: consumidas, usuario: 0n, global: 0n, inciertas: 0, confirmados: 0n }];
       if (sql.sql.includes('AS "tokensMinuto"')) return [{ ...fuente }];

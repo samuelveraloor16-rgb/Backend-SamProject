@@ -4,6 +4,7 @@ import { CuotaAgotada17C, CuotaIndisponible17C, type CuotaAsistente17CPort } fro
 import { validarLimitesLocal, type LimitesConsumoLocal } from '../../aplicacion/asistente/politica-local-consumo';
 import { lockCuota17C, reservaCuotaSql17C, type BaseCuota17C, type TransaccionCuota17C } from './prisma-cuota-asistente-17c';
 import { liberarReservasExpiradas } from './prisma-cuota-reservas';
+import { PrismaConsultaDurable } from './prisma-consulta-durable';
 import type { LimitesCuentaGroq } from '../ia/config-groq';
 import { disponibilidadGroqLocal, motivosCuentaGroq } from './disponibilidad-groq-local';
 import { diagnosticoDisponibilidadAsistente } from '../../aplicacion/asistente/diagnostico-disponibilidad';
@@ -173,6 +174,11 @@ export class PrismaPresupuestoLocal implements CuotaAsistente17CPort {
   }
   async reservar(usuarioId: string): Promise<void> {
     if (this.id || !usuarioId) throw new CuotaIndisponible17C();
+    if(this.cuotaExterna&&this.limites.consultasDia<10){
+      const comun=await new PrismaConsultaDurable(this.db).consumo(usuarioId);
+      // La unidad de ESTA petición ya está reservada por la frontera común.
+      if(comun.consumidas>this.limites.consultasDia)throw new CuotaAgotada17C(comun.retryAfterSegundos);
+    }
     // Guardar antes del commit: un fallo incierto no debe reutilizar esta instancia.
     this.id = randomUUID(); this.usuario = usuarioId;
     this.deadline = performance.now() + (this.preparacion?.deadlineMs ?? 15000);
@@ -276,6 +282,7 @@ export class PrismaPresupuestoLocal implements CuotaAsistente17CPort {
   async consumo(usuarioId: string) {
     if (!usuarioId) throw new CuotaIndisponible17C();
     try {
+      const consultasComunes=await new PrismaConsultaDurable(this.db).consumo(usuarioId);
       return await this.db.$transaction(async tx => {
         await bloquear(tx); const v = await ventana(tx);
         await tx.$executeRaw(Prisma.sql`LOCK TABLE "cuotas_asistente_reservas" IN SHARE ROW EXCLUSIVE MODE`);
@@ -287,6 +294,7 @@ export class PrismaPresupuestoLocal implements CuotaAsistente17CPort {
             (SELECT count(*) FROM "asistente_reservas_local" WHERE "usuarioId"=${usuarioId} AND "diaUTC"=${v.dia}::date AND "estado" IN ('RESERVADA','INCIERTA'))::int AS inciertas,
             COALESCE((SELECT sum("inputReal"+"outputReal") FROM "asistente_reservas_local" WHERE "usuarioId"=${usuarioId} AND "diaUTC"=${v.dia}::date AND "estado"='FINALIZADA'),0)::bigint AS confirmados`);
         const r = rows[0]; if (!r) throw new CuotaIndisponible17C();
+        r.consultas=consultasComunes.consumidas;
         const minima = this.preparacion?.porLlamada ? this.limites.inputPorLlamada+this.limites.outputPorLlamada : this.reserva;
         const limiteRemoto = Math.min(this.limites.consultasDia, 10);
         const restantes = Math.max(0, Math.min(limiteRemoto-r.consultas,
@@ -313,7 +321,8 @@ export class PrismaPresupuestoLocal implements CuotaAsistente17CPort {
           estado = disponibilidadGroqLocal(true, restantes, minima, this.preparacion.cuentaGroq, rates[0]!);
           motivosCuenta = motivosCuentaGroq(minima, this.preparacion.cuentaGroq, rates[0]!);
         }
-        return { version: this.preparacion?.porLlamada ? 'groq-por-llamada-v2' : 'local-freemium-v1', unidad: 'tokens_proveedor', diaUTC: v.dia, refillEn: v.refill,
+        return { version: this.preparacion?.porLlamada ? 'groq-por-llamada-v2' : 'local-freemium-v1', unidad: 'tokens_proveedor', diaUTC: v.dia, refillEn: consultasComunes.refillEn,
+              ventanaConsultas:consultasComunes,
              ...estado,
              ...(this.preparacion?.porLlamada ? { disponibilidad: diagnosticoDisponibilidadAsistente({
                 limiteConsultas: 10, consumidas: r.consultas,
@@ -323,7 +332,7 @@ export class PrismaPresupuestoLocal implements CuotaAsistente17CPort {
              }) } : {}),
               politicaComercialRatificada: false, consultas: { limite: 10,
             consumidas: r.consultas, saldoEfectivo: restantes },
-          tokens: { limiteUsuarioDia: this.limites.tokensUsuarioDia, cargadosOReservados: Number(r.usuario),
+          tokens: { refillEn:v.refill, limiteUsuarioDia: this.limites.tokensUsuarioDia, cargadosOReservados: Number(r.usuario),
             realesConfirmados: Number(r.confirmados), totalReal: r.inciertas > 0 ? null : Number(r.confirmados), incertidumbre: r.inciertas > 0,
             ...(this.preparacion?.porLlamada ? {pendientesOInciertas:r.inciertas} : {}) },
           porInvocacion: { maxProviderRoundtrips: this.preparacion?.maxRoundtrips ?? 3, deadlineMs: this.preparacion?.deadlineMs ?? 15000,

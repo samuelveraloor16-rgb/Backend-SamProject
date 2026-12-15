@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AsistenteUniversalModule } from './interfaces/http/asistente-17b2/asistente-universal.module';
 import { MiDiaModule } from './infraestructura/mi-dia/mi-dia.module';
 import { AttachmentsModule } from './adjuntos/infrastructure/attachments.module';
 import { HistorialController } from './interfaces/http/historial.controller';
@@ -70,6 +71,7 @@ import { MAILER } from './dominio/puertos/mailer.port';
       }),
     }),
     PrismaModule,
+    AsistenteUniversalModule,
     MiDiaModule,
     AttachmentsModule,
     MetricasModule,

@@ -1,5 +1,10 @@
 # Cuota compartida del asistente — 2026-12-15
 
+**Precedencia posterior:** `ASISTENTE_UNIVERSAL_API.md` sustituye la ventana UTC
+por zona configurada/ventanas persistentes y añade resultado idempotente durable
+recuperable ante commit incierto, también en las fábricas históricas. Este informe
+conserva la evidencia de `4b4c9c9`; no describe por sí solo la API nueva ni despliegue.
+
 ## Alcance
 
 Diez consultas por usuario y día calendario UTC, compartidas entre dispositivos,

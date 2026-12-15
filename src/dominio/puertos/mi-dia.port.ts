@@ -6,6 +6,9 @@ export interface ConsultaMiDia {
   grupo: GrupoMiDia;
   page: number;
   pageSize: number;
+  /** Exclusivamente servidor para el asistente; validarMiDia no admite estos campos HTTP. */
+  soloAsistente?: true;
+  proyectos?: string[];
 }
 export interface ItemMiDia {
   id: string;

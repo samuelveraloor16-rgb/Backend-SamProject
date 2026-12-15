@@ -21,16 +21,16 @@ export class FiltroPrivado17B2 extends HttpExceptionFilter {
  * Los errores de JSON ocurren antes de que Nest pueda seleccionar filtros de controlador.
  */
 export function instalarTransportePrivado17B2(app: Pick<INestApplication, 'use'>): void {
-  const ruta = /^\/api\/v1\/proyectos\/[^/]+\/asistente\/consultas\/?$/;
+  const ruta = /^\/api\/v1\/(?:proyectos\/[^/]+\/asistente\/consultas|asistente\/universal\/(?:consultas|zona-horaria))\/?$/;
   const parser = json({ strict: false, type: 'application/json' });
   app.use(ruta, (req: Request, res: Response, next: () => void) => {
-    if (req.method === 'POST') res.setHeader('Cache-Control', 'private, no-store');
+    if (req.method === 'POST' || req.method === 'PATCH') res.setHeader('Cache-Control', 'private, no-store');
     next();
   }, (req: Request, res: Response, next: () => void) => {
-    if (req.method !== 'POST') { next(); return; }
+    if (req.method !== 'POST' && req.method !== 'PATCH') { next(); return; }
     parser(req, res, next);
   }, ((error, req, res, next) => {
-    if (!error || req.method !== 'POST') { next(error); return; }
+    if (!error || req.method !== 'POST' && req.method !== 'PATCH') { next(error); return; }
     let validacion = false;
     try {
       const tipo: unknown = typeof error === 'object' ? Object.getOwnPropertyDescriptor(error, 'type')?.value : undefined;

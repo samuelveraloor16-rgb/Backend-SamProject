@@ -1,6 +1,8 @@
 import 'reflect-metadata';
 import type { Prisma } from '@prisma/client';
 import { DobleCuotaReservas } from './doble-cuota-reservas.fixture';
+import { DobleConsultaDurable } from './doble-consulta-durable.fixture';
+import { randomUUID } from 'node:crypto';
 import { INestApplication, Logger, UnauthorizedException, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { APP_GUARD } from '@nestjs/core';
@@ -56,7 +58,7 @@ async function enviar(app: INestApplication, token?: string, body: unknown = { p
   req.method = 'POST'; req.url = opciones.url ?? ruta;
   req.httpVersion = '1.1'; req.httpVersionMajor = 1; req.httpVersionMinor = 1;
   req.complete = true; // El transporte sintético entrega el mensaje completo, sin parser TCP.
-  req.headers = { host: 'memoria.local', 'content-type': opciones.type ?? 'application/json', 'content-length': String(Buffer.byteLength(contenido)) };
+  req.headers = { host: 'memoria.local', 'content-type': opciones.type ?? 'application/json', 'content-length': String(Buffer.byteLength(contenido)), 'idempotency-key':randomUUID() };
   if (token) req.headers.authorization = `Bearer ${token}`;
   const res = new ServerResponse(req);
   res.assignSocket(socket as Socket);
@@ -291,12 +293,14 @@ describe('17B2 privada: transporte Nest/Express en memoria con JWT/Throttler rea
   test('composición privada: reserva confirmada ANTES de17A original/OFF ->503 con liberación identificada', async () => {
     const eventos: string[] = [];
     let usadas=0;const ledger=new DobleCuotaReservas(()=>usadas,n=>{usadas=n;});
+    const durable=new DobleConsultaDurable(()=>usadas,n=>{usadas=n;});
     const prisma = {
       proyecto: { findFirst: jest.fn(async () => { eventos.push('acceso'); return { espacioId: 'e', espacio: { asistenteActivo: true } }; }) },
+      $queryRaw:async(q:Prisma.Sql)=>durable.query(q),
       $transaction: jest.fn(async (fn: Parameters<BaseCuota17C['$transaction']>[0]) => {
         eventos.push('reserva');
-        const resultado = await fn({ $executeRaw: async (q:Prisma.Sql) => ledger.execute(q)??0, $queryRaw: async <T>(q:Prisma.Sql) => {
-          const r=ledger.query(q);if(r===undefined)throw Error('SQL_DOBLE_NO_DEFINIDO');return r as T;
+        const resultado = await fn({ $executeRaw: async (q:Prisma.Sql) => durable.execute(q)??ledger.execute(q)??0, $queryRaw: async <T>(q:Prisma.Sql) => {
+          const r=durable.query(q)??ledger.query(q);if(r===undefined)throw Error('SQL_DOBLE_NO_DEFINIDO');return r as T;
         } });
         eventos.push('commit'); return resultado;
       }),
@@ -305,8 +309,8 @@ describe('17B2 privada: transporte Nest/Express en memoria con JWT/Throttler rea
     const off = jest.spyOn(ProveedorNoConfigurado17B2.prototype, 'responder');
     const w = await enviar(app, token); privado(w, 503);
     expect(w.body).toEqual({ statusCode: 503, message: 'Servicio no disponible', error: 'Service Unavailable' });
-    expect(prisma.$transaction).toHaveBeenCalledTimes(2); expect(off).toHaveBeenCalledTimes(1);expect(usadas).toBe(0);
-    expect(eventos).toEqual(['acceso', 'reserva', 'commit', 'acceso', 'reserva', 'commit']);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(3); expect(off).toHaveBeenCalledTimes(1);expect(usadas).toBe(0);
+    expect(eventos.filter(e=>e==='commit')).toHaveLength(3);expect(eventos.indexOf('commit')).toBeGreaterThan(eventos.indexOf('reserva'));
     expect(ProveedorNoConfigurado17B2.prototype.responder.length).toBe(0);
   });
   test('commit incierto en repositorio17C ORIGINAL impide crear17A', async () => {
@@ -367,13 +371,13 @@ describe('17B2 reglas privadas y ausencia de exposición', () => {
     expect(findFirst).toHaveBeenCalledWith({ where: { id: 'p', eliminadoEn: null, espacio: { membresias: { some: { usuarioId: 'u' } } } },
       select: { espacioId: true, espacio: { select: { asistenteActivo: true } } } });
   });
-  test('grafo completo de imports relativos de main: ningún17B2 ni módulo asistente alcanzable', () => {
+  test('grafo main registra solo universal local; B1/Groq/proveedor externo permanecen fuera', () => {
     const src = resolve(__dirname, '../../..');
     const pendientes = [resolve(src, 'main.ts')]; const visitados = new Set<string>();
     while (pendientes.length) {
       const archivo = pendientes.pop()!; if (visitados.has(archivo)) continue;
       visitados.add(archivo); const texto = readFileSync(archivo, 'utf8');
-      expect(archivo.slice(resolve('src').length)).not.toMatch(/17b2|asistente.*module/i);
+      expect(archivo.slice(resolve('src').length)).not.toMatch(/asistente-b1\.module|asistente-groq\.module|proveedor-groq|transporte-groq/);
       for (const m of texto.matchAll(/(?:from\s+|import\s*\(|require\s*\()\s*['"](\.[^'"]+)['"]/g)) {
         const base = resolve(dirname(archivo), m[1]!);
         const candidatos = [base + '.ts', resolve(base, 'index.ts')];
@@ -387,11 +391,8 @@ describe('17B2 reglas privadas y ausencia de exposición', () => {
     for (const file of productivos) {
       const texto = readFileSync(file, 'utf8');
       expect(texto).not.toMatch(/(?:from\s+|import\s*\(|require\s*\()\s*['"][^'"]*(?:proveedor-falso|test\/helpers)/i);
-      if (!file.includes('asistente-17b2') && !file.includes('proveedor-no-configurado-17b2')) {
-        expect(texto).not.toMatch(/from\s+['"][^'"]*17b2/);
-      }
     }
-    expect(readFileSync(resolve(src, 'app.module.ts'), 'utf8')).not.toMatch(/asistente|17b2/i);
-    expect(readFileSync(resolve(src, 'main.ts'), 'utf8')).not.toMatch(/asistente|17b2/i);
+    expect(visitados.has(resolve(src,'interfaces/http/asistente-17b2/asistente-universal.module.ts'))).toBe(true);
+    expect(readFileSync(resolve(src, 'app.module.ts'), 'utf8')).not.toMatch(/AsistenteB1|AsistenteGroq/);
   });
 });
