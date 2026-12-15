@@ -3,6 +3,7 @@ import type { PrismaService } from '../../../infraestructura/prisma/prisma.servi
 import type { IdentidadAsistente, AccesoResumenProyecto } from '../../../dominio/puertos/resumen-proyecto-asistente.port';
 import type { LimitesConsumoLocal } from '../../../aplicacion/asistente/politica-local-consumo';
 import { PrismaPresupuestoLocal } from '../../../infraestructura/repositorios/prisma-presupuesto-local';
+import { PrismaCuotaReservas } from '../../../infraestructura/repositorios/prisma-cuota-reservas';
 import { componerAsistente17A } from '../../../infraestructura/repositorios/componer-asistente-17a';
 import { FronteraAsistente17B2 } from './frontera-17b2';
 import { ProveedorLocalResponses, type ConfigProveedorLocal } from '../../../infraestructura/ia/proveedor-local-responses';
@@ -16,11 +17,14 @@ export function componerFronteraLocal(deps: {
   proveedor: Pick<ConfigProveedorLocal, 'frontera' | 'modelo' | 'medirEntradaExacta'>;
 }) {
   return { consultar(req: Request, res: Response, proyectoId: string, body: unknown) {
-    const cuota = new PrismaPresupuestoLocal(deps.prisma, deps.limites);
+    const cuota = new PrismaPresupuestoLocal(deps.prisma, deps.limites, undefined, 'CUOTA_EXTERNA');
     const frontera = new FronteraAsistente17B2({ identidad: deps.identidad, acceso: deps.acceso, cuota,
+      reservaLocal: new PrismaCuotaReservas(deps.prisma, deps.limites.consultasDia),
+      verificarConsentimiento: async () => undefined, // Transporte local explícito, nunca proveedor externo.
       crear: (identidad, contexto, deadlineTotalMs) => ({ ejecutar: async pregunta => {
-        let input = 0; let output = 0; let confirmada = false;
-        try {
+         let input = 0; let output = 0; let confirmada = false;
+         await cuota.reservar(contexto.usuarioId);
+         try {
           const proveedor = new ProveedorLocalResponses({ ...deps.proveedor,
             frontera: { enviar: peticion => {
               cuota.marcarEnvio(); return deps.proveedor.frontera.enviar(peticion);

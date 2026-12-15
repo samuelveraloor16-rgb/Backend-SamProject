@@ -1,4 +1,6 @@
 import 'reflect-metadata';
+import type { Prisma } from '@prisma/client';
+import { DobleCuotaReservas } from './doble-cuota-reservas.fixture';
 import { INestApplication, Logger, UnauthorizedException, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { APP_GUARD } from '@nestjs/core';
@@ -105,7 +107,7 @@ describe('17B2 privada: transporte Nest/Express en memoria con JWT/Throttler rea
     crear = jest.fn(() => ({ ejecutar }));
     // Se asigna jwt antes de cualquier petición; todos los vínculos los emite Jwt17B2Guard.
     deps = { identidad: t => new JwtIdentidadAsistente(jwt, { buscarPorId: buscar }, () => t),
-      acceso: { leerActual: leer }, cuota: { reservar }, crear };
+      acceso: { leerActual: leer }, cuota: { reservar }, verificarConsentimiento: async () => undefined, crear };
     frontera = new FronteraAsistente17B2(deps);
     const modulo = await Test.createTestingModule({
       imports: [JwtModule.register({ secret }), PassportModule.register({ defaultStrategy: 'jwt' }),
@@ -262,13 +264,13 @@ describe('17B2 privada: transporte Nest/Express en memoria con JWT/Throttler rea
     expect(verificar).toHaveBeenCalledWith(token);
     expect(Object.keys(crear.mock.calls[0]?.[1])).toEqual(['proyectoId', 'espacioId', 'usuarioId']);
   });
-  test('20/21 con doble de cuota:21 es429 exacto/Retry-After BD sin17A', async () => {
+  test('10/11 con doble de cuota:11 es429 exacto/Retry-After BD sin17A', async () => {
     let usadas = 0;
-    reservar.mockImplementation(async () => { if (usadas >= 20) throw new CuotaAgotada17C(1234); usadas++; });
-    for (let n = 0; n < 20; n++) privado(await enviar(app, token), 200);
+    reservar.mockImplementation(async () => { if (usadas >= 10) throw new CuotaAgotada17C(1234); usadas++; });
+    for (let n = 0; n < 10; n++) privado(await enviar(app, token), 200);
     const w = await enviar(app, token); privado(w, 429);
     expect(w.body).toEqual({ statusCode: 429, message: 'Límite de consultas del asistente alcanzado', error: 'Too Many Requests' });
-    expect(w.headers['retry-after']).toBe('1234'); expect(ejecutar).toHaveBeenCalledTimes(20);
+    expect(w.headers['retry-after']).toBe('1234'); expect(ejecutar).toHaveBeenCalledTimes(10);
   });
   test.each(['commit-incierto', 'dependencia', 'retry-invalido'])('cuota %s:503 fail-closed, una tentativa, no core', async modo => {
     reservar.mockRejectedValue(modo === 'retry-invalido' ? new CuotaAgotada17C(0) : new Error('SECRETO'));
@@ -286,13 +288,16 @@ describe('17B2 privada: transporte Nest/Express en memoria con JWT/Throttler rea
     expect(reservar).not.toHaveBeenCalled();
   });
 
-  test('composición productiva privada: Prisma cuota17C original commit ANTES de17A original/OFF ->503, sin retries/reembolso', async () => {
+  test('composición privada: reserva confirmada ANTES de17A original/OFF ->503 con liberación identificada', async () => {
     const eventos: string[] = [];
+    let usadas=0;const ledger=new DobleCuotaReservas(()=>usadas,n=>{usadas=n;});
     const prisma = {
       proyecto: { findFirst: jest.fn(async () => { eventos.push('acceso'); return { espacioId: 'e', espacio: { asistenteActivo: true } }; }) },
       $transaction: jest.fn(async (fn: Parameters<BaseCuota17C['$transaction']>[0]) => {
         eventos.push('reserva');
-        const resultado = await fn({ $executeRaw: async () => 0, $queryRaw: async <T>() => [{ admitida: true, retryAfterSegundos: 50 }] as T });
+        const resultado = await fn({ $executeRaw: async (q:Prisma.Sql) => ledger.execute(q)??0, $queryRaw: async <T>(q:Prisma.Sql) => {
+          const r=ledger.query(q);if(r===undefined)throw Error('SQL_DOBLE_NO_DEFINIDO');return r as T;
+        } });
         eventos.push('commit'); return resultado;
       }),
     } as unknown as PrismaService;
@@ -300,8 +305,8 @@ describe('17B2 privada: transporte Nest/Express en memoria con JWT/Throttler rea
     const off = jest.spyOn(ProveedorNoConfigurado17B2.prototype, 'responder');
     const w = await enviar(app, token); privado(w, 503);
     expect(w.body).toEqual({ statusCode: 503, message: 'Servicio no disponible', error: 'Service Unavailable' });
-    expect(prisma.$transaction).toHaveBeenCalledTimes(1); expect(off).toHaveBeenCalledTimes(1);
-    expect(eventos).toEqual(['acceso', 'reserva', 'commit', 'acceso']);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2); expect(off).toHaveBeenCalledTimes(1);expect(usadas).toBe(0);
+    expect(eventos).toEqual(['acceso', 'reserva', 'commit', 'acceso', 'reserva', 'commit']);
     expect(ProveedorNoConfigurado17B2.prototype.responder.length).toBe(0);
   });
   test('commit incierto en repositorio17C ORIGINAL impide crear17A', async () => {
@@ -368,7 +373,7 @@ describe('17B2 reglas privadas y ausencia de exposición', () => {
     while (pendientes.length) {
       const archivo = pendientes.pop()!; if (visitados.has(archivo)) continue;
       visitados.add(archivo); const texto = readFileSync(archivo, 'utf8');
-      expect(archivo).not.toMatch(/17b2|asistente.*module/i);
+      expect(archivo.slice(resolve('src').length)).not.toMatch(/17b2|asistente.*module/i);
       for (const m of texto.matchAll(/(?:from\s+|import\s*\(|require\s*\()\s*['"](\.[^'"]+)['"]/g)) {
         const base = resolve(dirname(archivo), m[1]!);
         const candidatos = [base + '.ts', resolve(base, 'index.ts')];

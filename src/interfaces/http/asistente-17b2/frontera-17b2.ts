@@ -5,11 +5,14 @@ import type { UsuarioRepository } from '../../../dominio/puertos/usuario.reposit
 import { CuotaAgotada17C, CuotaIndisponible17C, type CuotaAsistente17CPort } from '../../../dominio/puertos/cuota-asistente-17c.port';
 import { LecturaAsistenteNoDisponible, type IdentidadAsistente, type AccesoResumenProyecto } from '../../../dominio/puertos/resumen-proyecto-asistente.port';
 import { AdmisionAsistente17C } from '../../../aplicacion/asistente/admision-17c';
+import type { ReservaLocalPort } from '../../../dominio/puertos/cuota-reserva-local.port';
+import { AdmisionReservaLocal } from '../../../aplicacion/asistente/admision-reserva-local';
 import { PrismaService } from '../../../infraestructura/prisma/prisma.service';
 import { JwtIdentidadAsistente } from '../../../infraestructura/seguridad/jwt-identidad-asistente';
 import { ProveedorNoConfigurado17B2 } from '../../../infraestructura/seguridad/proveedor-no-configurado-17b2';
 import { PrismaAccesoResumenProyecto } from '../../../infraestructura/repositorios/prisma-acceso-resumen-proyecto';
 import { PrismaCuotaAsistente17C } from '../../../infraestructura/repositorios/prisma-cuota-asistente-17c';
+import { PrismaCuotaReservas } from '../../../infraestructura/repositorios/prisma-cuota-reservas';
 import { componerAsistente17A } from '../../../infraestructura/repositorios/componer-asistente-17a';
 import { credencialVerificada17B2 } from './jwt-17b2.guard';
 import { validarConsulta17B2, validarTransporte17B2 } from './consulta-17b2.dto';
@@ -24,6 +27,7 @@ export interface DependenciasFrontera17B2 {
   acceso: AccesoResumenProyecto;
   cuota: CuotaAsistente17CPort;
   cuotaLocal?: CuotaAsistente17CPort;
+  reservaLocal?: ReservaLocalPort;
   validarConsulta?: typeof validarConsulta17B2;
   verificarDisponibilidad?:()=>void;
   verificarConsentimiento?:(usuarioId:string)=>Promise<void>;
@@ -96,7 +100,8 @@ export class FronteraAsistente17B2 {
         contexto = Object.freeze({ proyectoId, espacioId: acceso.espacioId, usuarioId: actual.usuarioId });
         restante(); // No reservar si la precondición terminó fuera del presupuesto lógico.
         return { usuarioId: actual.usuarioId };
-      } }, { reservar: usuarioId => aclaracion ? Promise.resolve() : (preparada && 'ejecutar' in preparada ? this.dependencias.cuotaLocal ?? this.dependencias.cuota : local?.cuota ?? this.dependencias.cuota).reservar(usuarioId) });
+       } }, { reservar: (usuarioId: string) => aclaracion || this.dependencias.reservaLocal ? Promise.resolve() :
+        (preparada && 'ejecutar' in preparada ? this.dependencias.cuotaLocal ?? this.dependencias.cuota : local?.cuota ?? this.dependencias.cuota).reservar(usuarioId) });
       const timeout = new Promise<never>((_resolve, reject) => {
         timer = setTimeout(() => { cerrada = true; reject(error17B2('NO_DISPONIBLE')); }, restante());
       });
@@ -112,12 +117,18 @@ export class FronteraAsistente17B2 {
           restante(); return { respuesta: aclaracion };
         }
         this.dependencias.observarAdmision?.('CUOTA_OK');
-        // Commit tardío/incierto jamás autoriza trabajo después del cierre; no se reembolsa.
+         // Un único ledger, tanto para consultas deterministas como para proveedor.
         const presupuesto17A = restante();
-        if (remota) await verificarConsentimientoRemoto(contexto.usuarioId);
-        const resultado = preparada && 'ejecutar' in preparada ? await preparada.ejecutar() : local ? await local.ejecutar(identidad, contexto, restante) :
-          await this.dependencias.crear(identidad, contexto, presupuesto17A).ejecutar(pregunta);
-        if (remota) await verificarConsentimientoRemoto(contexto.usuarioId);
+         const ejecutar = async () => {
+           if (remota) await verificarConsentimientoRemoto(contexto!.usuarioId);
+           const resultado = await (preparada && 'ejecutar' in preparada ? preparada.ejecutar() : local ? local.ejecutar(identidad, contexto!, restante) :
+             this.dependencias.crear(identidad, contexto!, presupuesto17A).ejecutar(pregunta));
+           if (remota) await verificarConsentimientoRemoto(contexto!.usuarioId);
+           restante(); respuesta17B2(resultado); return resultado;
+         };
+         const resultado = this.dependencias.reservaLocal ?
+          await new AdmisionReservaLocal({ verificarActual: async () => ({ usuarioId: contexto!.usuarioId }) }, this.dependencias.reservaLocal)
+            .ejecutar(ejecutar, valor => { respuesta17B2(valor); return true; }, () => { restante(); }) : await ejecutar();
         restante(); return respuesta17B2(resultado);
       });
       // Observa rechazos tardíos; no cancela retroactivamente SQL/proveedor. No es SLA HTTP end-to-end.
@@ -142,7 +153,9 @@ export class FronteraAsistente17B2 {
 export function componerFrontera17B2(prisma: PrismaService, jwt: JwtService, usuarios: Pick<UsuarioRepository, 'buscarPorId'>) {
   return new FronteraAsistente17B2({
     identidad: token => new JwtIdentidadAsistente(jwt, usuarios, () => token),
-    acceso: new PrismaAccesoResumenProyecto(prisma), cuota: new PrismaCuotaAsistente17C(prisma),
+     acceso: new PrismaAccesoResumenProyecto(prisma), cuota: new PrismaCuotaAsistente17C(prisma), reservaLocal: new PrismaCuotaReservas(prisma),
+     // Proveedor OFF: ninguna transferencia externa ni aceptación persistida.
+     verificarConsentimiento: async () => undefined,
     crear: (identidad, contexto, deadlineTotalMs) => componerAsistente17A(prisma, identidad, new PrismaAccesoResumenProyecto(prisma),
       contexto, new ProveedorNoConfigurado17B2(), { maxIteraciones: 3, deadlineTotalMs }),
   });

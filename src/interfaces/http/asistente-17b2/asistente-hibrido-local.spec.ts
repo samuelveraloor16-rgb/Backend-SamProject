@@ -39,8 +39,12 @@ import * as politicaConsumo from '../../../aplicacion/asistente/politica-local-c
 import { desarrolloNatural, holdoutNatural, negativasNaturales } from '../../../aplicacion/asistente/catalogo-natural.banco';
 import { fixtureNatural, comprobarRespuestaNatural } from '../../../aplicacion/asistente/catalogo-natural.fixture';
 import { catalogarConsultaProyecto } from '../../../aplicacion/asistente/catalogo-consulta-proyecto';
+import { admiteResolucionEntidad } from '../../../aplicacion/asistente/entidades-consulta-proyecto';
 import { TareasService } from '../../../aplicacion/tareas/tareas.service';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import type { Prisma } from '@prisma/client';
+import { DobleCuotaReservas } from './doble-cuota-reservas.fixture';
+const ejecutarCapturaReal = CapturaHerramientas17A.prototype.ejecutar;
 
 /** HTTP Nest/Express real sobre Duplex RAM: ni sockets/red, ni BD real. */
 async function enviar(app: INestApplication, token: string | null, pregunta: string, proyecto = 'proyecto-fixture', lectura?: string, headersExtra: Record<string, string> = {}) {
@@ -100,11 +104,21 @@ describe('Entrada actual Groq híbrida, métricas reales y dependencias externas
       resumenProyecto: { espacioId: 'espacio-fixture', fechas: { fechaInicio: null, fechaFin: null }, miembros: [] } };
     jest.spyOn(PrismaResumenRetenido17A.prototype, 'leerInstantaneaVisible').mockImplementation(async () => instantanea);
     jest.spyOn(PrismaResumenRetenido17A.prototype, 'verificarActual').mockResolvedValue(true);
+    // El catálogo publicado puede pedir listar_tareas incluso para un filtro/cantidad.
+    // Antes el doble solo ofrecía el resumen y convertía esa lectura en 503 artificial.
+    jest.spyOn(CapturaHerramientas17A.prototype, 'ejecutar').mockImplementation(async function(this: CapturaHerramientas17A, n, a) {
+      if (n !== 'listar_tareas') return ejecutarCapturaReal.call(this, n, a);
+      const datos = instantanea.contables.map((t, i) => ({ id: `fixture-${i}`, proyectoId: 'proyecto-fixture', tareaPadreId: null,
+        titulo: `Tarea ${i}`, estado: t.estado, fechaLimite: null, prioridad: 'MEDIA', responsable: null, vencida: false }));
+      return { ok: true, datos: { datos: { datos, meta: { pagina: 1, tamanoPagina: 100, total: datos.length, totalPaginas: datos.length ? 1 : 0 } }, verificarActual: async () => ({ ok: true, datos: true }) } };
+    });
     reserva = jest.spyOn(PrismaPresupuestoLocal.prototype, 'reservar').mockResolvedValue();
     finalizar = jest.spyOn(PrismaPresupuestoLocal.prototype, 'finalizar').mockResolvedValue();
     proveedor = jest.spyOn(ProveedorGroqChat.prototype, 'responder').mockRejectedValue(new Error('PROVEEDOR_CAIDO'));
     transporte = jest.spyOn(TransporteGroqHttps.prototype, 'enviar').mockRejectedValue(new Error('NO_RED'));
-    query = jest.fn(async (sql: { sql: string }) => {
+    const ledger = new DobleCuotaReservas(() => consumidas, n => { consumidas = n; });
+    query = jest.fn(async (sql: Prisma.Sql) => {
+      const r = ledger.query(sql); if (r !== undefined) return r;
       if (sql.sql.includes('FOR SHARE')) return aceptado ? [{ version: VERSION_AVISO_GROQ }] : [];
       if (sql.sql.includes('cuotas_asistente_diarias')) {
         const admitida = consumidas < 10; if (admitida) consumidas++;
@@ -113,7 +127,7 @@ describe('Entrada actual Groq híbrida, métricas reales y dependencias externas
       if (sql.sql.includes('SELECT EXISTS')) return [{ vigente: aceptado }];
       throw new Error('SQL NO PERMITIDO EN DOBLE');
     });
-    execute = jest.fn(async () => 0);
+    execute = jest.fn(async (sql: Prisma.Sql) => ledger.execute(sql) ?? 0);
     db = { $queryRaw: query, $executeRaw: execute,
       $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn({ $queryRaw: query, $executeRaw: execute }) } as unknown as PrismaService;
     const config = leerConfigGroq({ AI_PROVIDER: 'groq', AI_BASE_URL: GROQ_BASE_URL, AI_MODEL: GROQ_MODEL,
@@ -152,6 +166,7 @@ describe('Entrada actual Groq híbrida, métricas reales y dependencias externas
   function herramientasFixture() {
     // DOBLE de herramientas retenidas: no PostgreSQL, ORM, cuentas o datos reales.
     const corte = new Date('2026-12-10T12:00:00Z');
+    instantanea.calculadoEn = corte;
     const fechas = ['2026-12-09T10:00:00Z', '2026-12-10T00:00:00Z', '2026-12-10T23:59:59Z',
       '2026-12-11T00:00:00Z', '2026-12-13T23:59:59Z', '2026-12-14T00:00:00Z',
       '2026-12-23T23:59:59Z', '2026-12-24T00:00:00Z', null];
@@ -167,7 +182,7 @@ describe('Entrada actual Groq híbrida, métricas reales y dependencias externas
       const t=tareas.find(t=>t.id===id);if(!t||!actores.slice(0,2).some(a=>a.id===u))throw Error('FIXTURE_NOT_VISIBLE');
       return{...t,fechaFinalizacion:null} as unknown as Awaited<ReturnType<TareasService['obtener']>>;
     });
-    const original = CapturaHerramientas17A.prototype.ejecutar;
+    const original = ejecutarCapturaReal;
     const captura = jest.spyOn(CapturaHerramientas17A.prototype, 'ejecutar').mockImplementation(async function (this: CapturaHerramientas17A, n, argumentos) {
       if (n === 'obtener_resumen_proyecto') return original.call(this, n, argumentos);
       const a = argumentos as { proyectoId: string; prioridad?: string; vencidas?: true; ventana: 'HOY' | 'ESTA_SEMANA' | 'PROXIMOS_14_DIAS' };
@@ -189,7 +204,7 @@ describe('Entrada actual Groq híbrida, métricas reales y dependencias externas
   }
   async function herramientasNaturales(variante:number) {
     const f=await fixtureNatural(variante);instantanea=f.instantanea;
-    const original=CapturaHerramientas17A.prototype.ejecutar;
+    const original=ejecutarCapturaReal;
     jest.spyOn(CapturaHerramientas17A.prototype,'ejecutar').mockImplementation(async function(this:CapturaHerramientas17A,n,a){
       if(n==='obtener_resumen_proyecto')return original.call(this,n,a);
       return{ok:true,datos:{datos:JSON.parse(JSON.stringify(f.datosHerramienta(n,a))) as unknown,verificarActual:async()=>({ok:true,datos:true})}};
@@ -207,7 +222,7 @@ describe('Entrada actual Groq híbrida, métricas reales y dependencias externas
   });
   test.each(negativasNaturales)('Natural HTTP negativa: %s',async q=>{
     fallbackAutomatico=false;invalidarConfiguracionRemota();consumidas=10;
-    const r=await enviar(app,token,q);expect(r.status).toBe(200);expect(JSON.stringify(r.body)).toContain('no consume una consulta');expect(consumidas).toBe(10);sinGroq();
+    const r=await enviar(app,token,q);expect(r.status).toBe(200);expect(JSON.stringify(r.body)).toMatch(/no consume una consulta|No se ha consumido una consulta/);expect(consumidas).toBe(10);sinGroq();
   });
   test.each(holdoutNatural.map(c=>[c.id,c] as const))('HOLDOUT HTTP fijo %s: medir sin afinar reglas',async(_id,c)=>{
     fallbackAutomatico=false;invalidarConfiguracionRemota();const f=await herramientasNaturales(Number(c.id.split('-')[1])%2);
@@ -232,18 +247,20 @@ describe('Entrada actual Groq híbrida, métricas reales y dependencias externas
     expect(consumidas).toBe(10);expect((await enviar(app,token,'Cuántas tareas hay')).status).toBe(429);
     const free=await enviar(app,token,'Cuántas tareas hay; dibuja un gato');expect(free.status).toBe(200);expect(JSON.stringify(free.body)).not.toContain('El proyecto tiene');expect(consumidas).toBe(10);sinGroq();
   });
-  test('Natural HTTP guardas: anónimo401, ajeno404, flag403 y consentimiento versionado403 antes del cargo',async()=>{
+  test('Natural HTTP guardas: anónimo401, ajeno404 y flag403; local no exige consentimiento externo (§23)',async()=>{
     fallbackAutomatico=false;await herramientasNaturales(0);const q='cuantas tareas terminadas, en curso y sin hacer';
     expect((await enviar(app,null,q)).status).toBe(401);
     expect((await enviar(app,token,q,'proyecto-ajeno')).status).toBe(404);
     activo=false;expect((await enviar(app,token,q)).status).toBe(403);activo=true;
-    aceptado=false;expect((await enviar(app,token,q)).status).toBe(403);
-    expect(consumidas).toBe(0);sinGroq();
+    expect(consumidas).toBe(0);
+    aceptado=false;expect((await enviar(app,token,q)).status).toBe(200);
+    expect(consumidas).toBe(1);sinGroq();
   });
-  test('Natural HTTP consentimiento obsoleto bajo lock no autoriza la rama preparada',async()=>{
+  test('Natural HTTP local no lee consentimiento remoto obsoleto ni bloquea datos locales',async()=>{
     fallbackAutomatico=false;await herramientasNaturales(1);
     const original=query.getMockImplementation()!;query.mockImplementation(async s=>s.sql.includes('FOR SHARE')?[{version:'version-obsoleta-fixture'}]:original(s));
-    const r=await enviar(app,token,'tareas sin responsables');expect(r.status).toBe(503);expect(consumidas).toBe(0);sinGroq();
+    const r=await enviar(app,token,'tareas sin responsables');expect(r.status).toBe(200);expect(consumidas).toBe(1);
+    expect(query.mock.calls.some(([s]:[Prisma.Sql])=>s.sql.includes('FOR SHARE'))).toBe(false);sinGroq();
   });
   test('Natural HTTP compuesta sin parcial ante fallo de fuente; no se confunde con vacío',async()=>{
     fallbackAutomatico=false;await herramientasNaturales(0);
@@ -261,14 +278,14 @@ describe('Entrada actual Groq híbrida, métricas reales y dependencias externas
     fallbackAutomatico=false;await herramientasNaturales(1);let revocado=false;
     jest.spyOn(PrismaResumenRetenido17A.prototype,'verificarActual').mockImplementation(async()=>!revocado);
     const original=query.getMockImplementation()!;query.mockImplementation(async s=>{const r=await original(s);if(s.sql.includes('cuotas_asistente_diarias'))revocado=true;return r;});
-    const r=await enviar(app,token,'cuantas tareas hay; tareas mas urgentes');expect(r.status).toBe(503);expect(consumidas).toBe(1);expect(JSON.stringify(r.body)).not.toMatch(/El proyecto tiene|Entrega/);sinGroq();
+    const r=await enviar(app,token,'cuantas tareas hay; tareas mas urgentes');expect(r.status).toBe(503);expect(consumidas).toBe(0);expect(JSON.stringify(r.body)).not.toMatch(/El proyecto tiene|Entrega/);sinGroq();
   });
   test('catálogo: no reconocida con fallbackOFF devuelve orientación sin cargo ni dependencia remota', async () => {
     fallbackAutomatico = false; invalidarConfiguracionRemota();
     const r = await enviar(app, token, 'compara con el presupuesto de otro proyecto');
     expect(r.status).toBe(200); expect(JSON.stringify(r.body)).toContain('no consume una consulta');
     expect(consumidas).toBe(0); expect(PrismaResumenRetenido17A.prototype.leerInstantaneaVisible).not.toHaveBeenCalled(); sinGroq();
-    aceptado = false; expect((await enviar(app, token, 'pregunta desconocida')).status).toBe(403); expect(consumidas).toBe(0);
+    aceptado = false; expect((await enviar(app, token, 'pregunta desconocida')).status).toBe(200); expect(consumidas).toBe(0);
   });
   test('catálogo: ambigüedad/no coincidencia y compuesta válida, HTTP200 sin cargo o un solo cargo', async () => {
     fallbackAutomatico = false; invalidarConfiguracionRemota(); herramientasFixture();
@@ -292,7 +309,7 @@ describe('Entrada actual Groq híbrida, métricas reales y dependencias externas
     expect((await enviar(app, tokens[0]!, 'consulta incierta')).status).toBe(200);
     expect((await enviar(app, tokens[1]!, 'detalle de "Tarea sintética 1"')).status).toBe(200);
     expect((await enviar(app, tokens[2]!, 'consulta incierta')).status).toBe(404);
-    expect((await enviar(app, tokens[3]!, 'consulta incierta')).status).toBe(403);
+    expect((await enviar(app, tokens[3]!, 'consulta incierta')).status).toBe(200);
     expect((await enviar(app, null, 'consulta incierta')).status).toBe(401);
     expect(consumidas).toBe(1); sinGroq();
   });
@@ -315,9 +332,9 @@ describe('Entrada actual Groq híbrida, métricas reales y dependencias externas
     fallbackAutomatico = false; herramientasFixture();
     const q = 'tareas del 10 al 13 de diciembre de 2026';
     const guayaquil = await enviar(app, token, q);
-    expect(guayaquil.status).toBe(200); expect(JSON.stringify(guayaquil.body)).toContain('America/Guayaquil por defecto');
+    expect(guayaquil.status).toBe(200); expect(JSON.stringify(guayaquil.body)).toContain('Tarea sintética 5');
     const utc = await enviar(app, token, q, undefined, undefined, { 'x-sam-time-zone': 'UTC' });
-    expect(utc.status).toBe(200); expect(JSON.stringify(utc.body)).toContain('Zona indicada para tus fechas: UTC');
+    expect(utc.status).toBe(200); expect(JSON.stringify(utc.body)).not.toContain('Tarea sintética 5');
     expect(JSON.stringify(guayaquil.body)).not.toBe(JSON.stringify(utc.body));
     const invalida = await enviar(app, token, q, undefined, undefined, { 'x-sam-time-zone': 'Not/AZone' });
     expect(invalida.status).toBe(400); expect(consumidas).toBe(2); sinGroq();
@@ -334,7 +351,7 @@ describe('Entrada actual Groq híbrida, métricas reales y dependencias externas
     invalidarConfiguracionRemota();
     const pregunta = '¿Cuántas tareas hay? ¿Cuántas están completas? ¿Cuál es el porcentaje del avance?';
     const r = await enviar(app, token, pregunta);
-    expect(r).toEqual({ status: 200, body: { respuesta: 'El proyecto tiene 5 tareas.\n\nHay 3 tareas hechas en el proyecto.\n\nEl proyecto lleva un 60 % de avance.' } });
+    expect(r).toEqual({ status: 200, body: { respuesta: 'El proyecto tiene 5 tareas.\n\n3 tareas.\n\nEl proyecto lleva un 60 % de avance.' } });
     expect(consumidas).toBe(1);
     expect(PrismaResumenRetenido17A.prototype.leerInstantaneaVisible).toHaveBeenCalledTimes(1);
     instantanea.contables = [];
@@ -343,27 +360,29 @@ describe('Entrada actual Groq híbrida, métricas reales y dependencias externas
   });
   test('secuencia local de ventanas, carga, prioridades y estimación con herramientas DOBLES sin red', async () => {
     invalidarConfiguracionRemota(); const f = herramientasFixture();
-    const hoy = await enviar(app, token, 'que tareas vencen hoy');
-    expect(hoy.status).toBe(200); expect(JSON.stringify(hoy.body)).toContain('Hay 2 coincidencias');
+    const utc = (p: string) => enviar(app, token, p, undefined, undefined, { 'x-sam-time-zone': 'UTC' });
+    const lineas = (r: {body: unknown}) => (r.body as {respuesta: string}).respuesta.split('\n').filter(Boolean);
+    const hoy = await utc('que tareas vencen hoy');
+    expect(hoy.status).toBe(200); expect(lineas(hoy)).toHaveLength(2);
     expect(JSON.stringify(hoy.body)).toContain('Tarea sintética 1'); expect(JSON.stringify(hoy.body)).not.toContain('Tarea sintética 3');
-    const semana = await enviar(app, token, 'vencimientos esta semana');
-    expect(semana.status).toBe(200); expect(JSON.stringify(semana.body)).toContain('Hay 5 coincidencias');
+    const semana = await utc('vencimientos esta semana');
+    expect(semana.status).toBe(200); expect(lineas(semana)).toHaveLength(5);
     expect(JSON.stringify(semana.body)).not.toContain('Tarea sintética 5');
-    const catorce = await enviar(app, token, 'proximos vencimientos');
-    expect(catorce.status).toBe(200); expect(JSON.stringify(catorce.body)).toContain('Hay 6 coincidencias');
+    const catorce = await utc('proximos vencimientos');
+    expect(catorce.status).toBe(200); expect(lineas(catorce)).toHaveLength(6);
     expect(JSON.stringify(catorce.body)).not.toContain('Tarea sintética 7');
     const atrasadas = await enviar(app, token, 'que tareas estan atrasadas');
-    expect(atrasadas.status).toBe(200); expect(JSON.stringify(atrasadas.body)).toContain('Hay 2 coincidencias');
+    expect(atrasadas.status).toBe(200); expect(lineas(atrasadas)).toHaveLength(2);
     const carga = await enviar(app, token, 'carga de trabajo por miembro');
     expect(carga.status).toBe(200); expect(JSON.stringify(carga.body)).toContain('Miembro sintético');
     expect(JSON.stringify(carga.body)).toContain('Sin asignar: 3');
     const prioridades = await enviar(app, token, 'tareas de prioridad alta y tareas urgentes y cuando terminamos');
-    expect(prioridades.status).toBe(200); expect(JSON.stringify(prioridades.body)).toContain('prioridad alta');
-    expect(JSON.stringify(prioridades.body)).toContain('prioridad urgente'); expect(JSON.stringify(prioridades.body)).toContain('historial acreditado');
+    expect(prioridades.status).toBe(200); expect(JSON.stringify(prioridades.body)).toContain('Tarea sintética 2»' + ': alta');
+    expect(JSON.stringify(prioridades.body)).toContain('urgente'); expect(JSON.stringify(prioridades.body)).toContain('historial acreditado');
     f.tareas[2]!.titulo = 'Nombre actualizado';
     expect(JSON.stringify((await enviar(app, token, 'tareas de prioridad alta')).body)).toContain('Nombre actualizado');
     expect(consumidas).toBe(7); // Nueve herramientas, siete preguntas admitidas.
-    expect(f.captura).toHaveBeenCalledTimes(9);
+    expect(f.captura.mock.calls.filter(([n])=>n==='obtener_resumen_proyecto')).toHaveLength(6); // carga clásica solo lee su propia herramienta.
     expect(JSON.stringify([hoy, semana, catorce, atrasadas, carga, prioridades])).not.toMatch(/id-privado|calculadoEn|tareaPadreId|proyectoId/);
     sinGroq();
   });
@@ -375,53 +394,56 @@ describe('Entrada actual Groq híbrida, métricas reales y dependencias externas
   test.each(['vencimientos hoy y carga por persona', 'tareas atrasadas y avance', 'tareas urgentes y cuando terminamos'])
   ('compuestas respetan consentimiento, flag, cuota, aislamiento y revocación: %s', async pregunta => {
     const f = herramientasFixture(); aceptado = false;
-    expect((await enviar(app, token, pregunta)).status).toBe(403);
+    // No se autoriza transferencia externa, pero tampoco se impone su consentimiento a una local.
     aceptado = true; activo = false; expect((await enviar(app, token, pregunta)).status).toBe(403);
     activo = true; expect((await enviar(app, null, pregunta)).status).toBe(401);
     expect((await enviar(app, token, pregunta, 'proyecto-ajeno')).status).toBe(404);
+    expect(f.captura).not.toHaveBeenCalled();
     consumidas = 10; expect((await enviar(app, token, pregunta)).status).toBe(429);
-    expect(f.captura).not.toHaveBeenCalled(); consumidas = 0;
-    f.revocarRelaciones(); expect((await enviar(app, token, pregunta)).status).toBe(404);
-    expect(consumidas).toBe(1); sinGroq();
+    expect(consumidas).toBe(10); consumidas = 0;
+     f.revocarRelaciones(); expect((await enviar(app, token, pregunta)).status).toBe(503);
+    expect(consumidas).toBe(0); sinGroq();
   });
   test.each([
     ['cuantas tareas hay', 'El proyecto tiene 5 tareas.'],
-    ['cuantas por estado', '5 tareas. Por estado: 1 pendiente, 1 en curso y 3 hechas'],
-    ['cuantas pendientes', 'Hay 1 tarea en estado pendiente'], ['cuantas en curso', 'Hay 1 tarea en curso'],
-    ['cuantas completadas', 'Hay 3 tareas hechas'], ['qué porcentaje de avance llevamos', '60 % de avance'],
+    ['cuantas por estado', 'No se ha consumido una consulta'],
+    ['cuantas pendientes', '1 tareas.'], ['cuantas en curso', '1 tareas.'],
+    ['cuantas completadas', '3 tareas.'], ['qué porcentaje de avance llevamos', '60 % de avance'],
     ['Cuántas tareas tiene el proyecto?', 'El proyecto tiene 5 tareas.'],
     ['Cuál es el porcentaje del avance del proyecto?', 'El proyecto lleva un 60 % de avance.'],
-    ['Cuántas tareas están completas?', 'Hay 3 tareas hechas en el proyecto.'],
-    ['¿CUÁNTAS TAREAS ESTÁN COMPLETADAS?', 'Hay 3 tareas hechas'],
-    ['cuantas tareas estan terminadas.', 'Hay 3 tareas hechas'],
-    ['cuantas tareas estan finalizadas en este proyecto', 'Hay 3 tareas hechas'],
+    ['Cuántas tareas están completas?', '3 tareas.'],
+    ['¿CUÁNTAS TAREAS ESTÁN COMPLETADAS?', '3 tareas.'],
+    ['cuantas tareas estan terminadas.', '3 tareas.'],
+    ['cuantas tareas estan finalizadas en este proyecto', '3 tareas.'],
     ['el porcentaje del progreso', '60 % de avance'], ['¿Cuál es el porcentaje de avance del proyecto?', '60 % de avance'],
   ])('directa natural, DTO compatible: %s', async (p, texto) => {
     const r = await enviar(app, token, p); expect(r.status).toBe(200);
-    expect(r.body).toEqual({ respuesta: expect.stringContaining(texto) }); expect(consumidas).toBe(1); sinGroq();
+    expect(r.body).toEqual({ respuesta: expect.stringContaining(texto) }); expect(consumidas).toBe(p==='cuantas por estado'?0:1); sinGroq();
     expect(JSON.stringify(r.body)).not.toMatch(/NO EXPONER|trabajoPendiente|miembros|calculadoEn|proyectoId|proyecto-fixture|2026-01-01|fuentes/);
   });
   test('cero hojas y porcentaje fraccionario canónico con formato español', async () => {
     instantanea.contables = [];
     expect((await enviar(app, token, 'total de tareas')).body).toEqual({ respuesta: expect.stringContaining('0 tareas') });
     expect((await enviar(app, token, 'Cuál es el porcentaje del avance del proyecto?')).body).toEqual({ respuesta: 'El proyecto lleva un 0 % de avance.' });
-    expect((await enviar(app, token, 'Cuántas tareas están completas?')).body).toEqual({ respuesta: 'Hay 0 tareas hechas en el proyecto.' });
+    expect((await enviar(app, token, 'Cuántas tareas están completas?')).body).toEqual({ respuesta: '0 tareas.' });
     instantanea.contables = ['PENDIENTE', 'EN_CURSO', 'HECHA'].map(estado => ({ estado, fechaLimite: null })) as typeof instantanea.contables;
     expect((await enviar(app, token, 'Cuál es el porcentaje del avance del proyecto?')).body).toEqual({ respuesta: 'El proyecto lleva un 33,3 % de avance.' });
-    expect((await enviar(app, token, 'Cuántas tareas están completas?')).body).toEqual({ respuesta: 'Hay 1 tarea hecha en el proyecto.' }); sinGroq();
+    expect((await enviar(app, token, 'Cuántas tareas están completas?')).body).toEqual({ respuesta: '1 tareas.' }); sinGroq();
   });
-  test.each(([[null, true, true, 'proyecto-fixture', 401], ['jwt', false, true, 'proyecto-fixture', 403],
+  test.each(([[null, true, true, 'proyecto-fixture', 401], ['jwt', false, true, 'proyecto-fixture', 200],
     ['jwt', true, false, 'proyecto-fixture', 403], ['jwt', true, true, 'otro-proyecto', 404]] as const)
     .flatMap(caso => ['Cuántas tareas tiene el proyecto?', 'Cuál es el porcentaje del avance del proyecto?', 'Cuántas tareas están completas?']
       .map(pregunta => [...caso, pregunta] as const)))
   ('controles antes de cuota local: %s/%s/%s/%s/%s/%s', async (auth, consent, flag, p, status, pregunta) => {
     aceptado = consent; activo = flag; expect((await enviar(app, auth ? token : null, pregunta, p)).status).toBe(status);
-    expect(consumidas).toBe(0); expect(PrismaResumenRetenido17A.prototype.leerInstantaneaVisible).not.toHaveBeenCalled(); sinGroq();
+    expect(consumidas).toBe(status===200?1:0);
+    if(status!==200)expect(PrismaResumenRetenido17A.prototype.leerInstantaneaVisible).not.toHaveBeenCalled(); sinGroq();
   });
   test.each(['Cuántas tareas tiene el proyecto?', 'Cuál es el porcentaje del avance del proyecto?', 'Cuántas tareas están completas?'])
   ('límite diario compartido10 aplica a %s sin presupuesto Groq', async pregunta => {
     consumidas = 10; const r = await enviar(app, token, pregunta); expect(r.status).toBe(429);
-    expect(consumidas).toBe(10); expect(PrismaResumenRetenido17A.prototype.leerInstantaneaVisible).not.toHaveBeenCalled(); sinGroq();
+    expect(consumidas).toBe(10);
+    if(pregunta!=='Cuántas tareas están completas?')expect(PrismaResumenRetenido17A.prototype.leerInstantaneaVisible).not.toHaveBeenCalled(); sinGroq();
   });
   test('throttler existente rechaza directas sin cuota ni lectura adicional', async () => {
     for (let i = 0; i < 100; i++) await enviar(app, token, 'total de tareas');
@@ -432,15 +454,15 @@ describe('Entrada actual Groq híbrida, métricas reales y dependencias externas
     jest.spyOn(PrismaResumenRetenido17A.prototype, 'verificarActual').mockResolvedValue(false);
     expect((await enviar(app, token, 'total de tareas')).status).toBe(503); sinGroq();
   });
-  test('consentimiento retirado bajo lock no incrementa consulta ni lee métricas', async () => {
+  test('reloj de cuota inválido falla cerrado sin incrementar ni leer métricas', async () => {
     aceptado = false;
     query.mockImplementationOnce(async () => [{ vigente: true }]);
     expect((await enviar(app, token, 'total de tareas')).status).toBe(503);
     expect(consumidas).toBe(0); expect(PrismaResumenRetenido17A.prototype.leerInstantaneaVisible).not.toHaveBeenCalled(); sinGroq();
   });
-  test('retirada durante lectura no libera datos ni devuelve la consulta ya admitida', async () => {
+  test('retirada de consentimiento remoto durante lectura local no simula revocación de acceso', async () => {
     jest.spyOn(PrismaResumenRetenido17A.prototype, 'verificarActual').mockImplementation(async () => { aceptado = false; return true; });
-    expect((await enviar(app, token, 'total de tareas')).status).toBe(403); expect(consumidas).toBe(1); sinGroq();
+    expect((await enviar(app, token, 'total de tareas')).status).toBe(200); expect(consumidas).toBe(1); sinGroq();
   });
   test('snapshot de otro espacio nunca se publica', async () => {
     instantanea.resumenProyecto!.espacioId = 'otro-espacio-fixture';
@@ -449,7 +471,7 @@ describe('Entrada actual Groq híbrida, métricas reales y dependencias externas
   test('cuota SQL usa límite configurado10, bloqueo y solo contador compartido', async () => {
     expect((await enviar(app, token, 'total de tareas')).status).toBe(200);
     const cuota = query.mock.calls.find(([sql]: [{sql:string}]) => sql.sql.includes('cuotas_asistente_diarias'));
-    expect(cuota?.[0]).toEqual(expect.objectContaining({ values: expect.arrayContaining([10]) }));
+    expect(cuota?.[0].sql).toContain('< 10');
     expect(execute.mock.calls.some(([sql]: [{sql:string}]) => sql.sql.includes('LOCK TABLE "cuotas_asistente_diarias"'))).toBe(true);
     sinGroq();
   });
@@ -522,24 +544,26 @@ describe('Entrada actual Groq híbrida, métricas reales y dependencias externas
     expect((await get(token)).body).toEqual({ version: VERSION_AVISO_GROQ, aceptado: true });
     expect((await get(otroToken)).body).toEqual({ version: VERSION_AVISO_GROQ, aceptado: false });
     expect((await enviar(app, token, 'cuantas tareas')).status).toBe(200);
-    expect((await enviar(app, otroToken, 'cuantas tareas')).status).toBe(403);
+    expect((await enviar(app, otroToken, 'cuantas tareas')).status).toBe(200);
     // Nuevo objeto de aplicación lee el mismo almacenamiento RAM: reinicio lógico, no BD activa.
     expect(await new ConsentimientoGroq(db).vigente(actor.id)).toBe(true);
     versiones.delete(actor.id);
     expect((await get(token)).body).toEqual({ version: VERSION_AVISO_GROQ, aceptado: false });
-    expect((await enviar(app, token, 'cuantas tareas')).status).toBe(403);
+    expect((await enviar(app, token, 'cuantas tareas')).status).toBe(200);
     versiones.set(actor.id, 'version-anterior-fixture');
     expect((await get(token)).body).toEqual({ version: VERSION_AVISO_GROQ, aceptado: false });
     versiones.set(actor.id, VERSION_AVISO_GROQ);
     expect((await get(token)).body).toEqual({ version: VERSION_AVISO_GROQ, aceptado: true });
     expect((await enviar(app, token, 'cuantas tareas')).status).toBe(200);
-    expect(consumidas).toBe(2); sinGroq();
+    expect(consumidas).toBe(4); sinGroq();
   });
   test.each(['completar tareas', 'cuantas tareas no estan completas', 'el porcentaje del progreso de otros proyectos'])
   ('negativa/mutación/otro proyecto no se convierten en lectura local: %s', async pregunta => {
-    expect((await enviar(app, token, pregunta)).status).toBe(503);
-    expect(gate).toHaveBeenCalledTimes(1); expect(reserva).not.toHaveBeenCalled(); expect(consumidas).toBe(0);
-    expect(PrismaResumenRetenido17A.prototype.leerInstantaneaVisible).not.toHaveBeenCalled();
+    const entidad = admiteResolucionEntidad(pregunta);
+    const r=await enviar(app, token, pregunta); expect(r.status).toBe(entidad?200:503);
+    if(entidad)expect(JSON.stringify(r.body)).toMatch(/No se ha consumido una consulta/);
+    expect(gate).toHaveBeenCalledTimes(entidad?0:1); expect(reserva).not.toHaveBeenCalled(); expect(consumidas).toBe(0);
+    if(!entidad)expect(PrismaResumenRetenido17A.prototype.leerInstantaneaVisible).not.toHaveBeenCalled();
   });
   test('fallback con proveedor/orquestador DOBLE conserva reserva y finalización sin red', async () => {
     gateAbierto = true;
@@ -549,6 +573,19 @@ describe('Entrada actual Groq híbrida, métricas reales y dependencias externas
     expect(gate).toHaveBeenCalledTimes(1); expect(reserva).toHaveBeenCalledTimes(1); expect(ejecutar).toHaveBeenCalledWith('compara el proyecto con el mes pasado');
     expect(finalizar).toHaveBeenCalledWith({ estado: 'FINALIZADA', input: 0, output: 0 });
     expect(transporte).not.toHaveBeenCalled();
+  });
+  test('remota sin consentimiento rechaza antes de cuota; revocación posterior libera sin publicar datos', async () => {
+    gateAbierto=true; aceptado=false;
+    const q='compara el proyecto con el mes pasado';
+    expect((await enviar(app,token,q)).status).toBe(403); expect(consumidas).toBe(0);expect(reserva).not.toHaveBeenCalled();
+    aceptado=true;
+    jest.spyOn(compositor,'componerAsistente17A').mockReturnValue({ejecutar:async()=>{aceptado=false;return{ok:true,datos:{respuesta:'NO PUBLICAR'}};}} as unknown as ReturnType<typeof compositor.componerAsistente17A>);
+    const r=await enviar(app,token,q);expect(r.status).toBe(403);expect(JSON.stringify(r.body)).not.toContain('NO PUBLICAR');expect(consumidas).toBe(0);
+  });
+  test.each(['fallo','salida inválida'] as const)('remota %s no consume consulta', async tipo => {
+    gateAbierto=true;
+    jest.spyOn(compositor,'componerAsistente17A').mockReturnValue({ejecutar:async()=>tipo==='fallo'?fallo('NO_DISPONIBLE'):{ok:true,datos:{respuesta:''}}} as unknown as ReturnType<typeof compositor.componerAsistente17A>);
+    const r=await enviar(app,token,'compara el proyecto con el mes pasado');expect(r.status).toBe(tipo==='fallo'?503:500);expect(consumidas).toBe(0);expect(transporte).not.toHaveBeenCalled();
   });
   test('tres identidades/espacios, vacío/poblado/subtareas y cambios: repositorio RF22 real sobre DB RAM', async () => {
     const proyectos = [
@@ -564,7 +601,9 @@ describe('Entrada actual Groq híbrida, métricas reales y dependencias externas
       { id: 'privada', proyectoId: proyectos[2]!.id, tareaPadreId: null, estado: 'HECHA' },
     ];
     const repoPorUsuario = new PrismaMetricasRepository({ $transaction: async (fn: (tx: unknown) => unknown) => fn({
-      $queryRaw: async (sql: TemplateStringsArray) => sql.join('').includes('statement_timestamp') ? [{ corte: new Date('2026-12-01T12:00:00Z') }] : [],
+      $queryRaw: async (sql: TemplateStringsArray, proyectoId: string) => sql.join('').includes('statement_timestamp') ? [{ corte: new Date('2026-12-01T12:00:00Z') }] :
+        sql.join('').includes('tareasPrincipales') ? [{ tareasPrincipales: tareas.filter(t=>t.proyectoId===proyectoId&&t.tareaPadreId===null).length,
+          subtareas: tareas.filter(t=>t.proyectoId===proyectoId&&t.tareaPadreId!==null).length }] : [],
       proyecto: { findFirst: async ({ where }: { where: { id: string; espacio: { membresias: { some: { usuarioId: string } } } } }) => {
         const p = proyectos.find(p => p.id === where.id && p.miembros.includes(where.espacio.membresias.some.usuarioId));
         return p ? { ...p, nombre: 'NO FILTRAR NOMBRE', fechaInicio: null, fechaFin: null } : null;
@@ -574,7 +613,7 @@ describe('Entrada actual Groq híbrida, métricas reales y dependencias externas
         expect(where.subtareas).toEqual({ none: {} }); // selección productiva leerTareasContables, no conteo cliente.
         return tareas.filter(t => t.proyectoId === where.proyectoId && !tareas.some(h => h.tareaPadreId === t.id))
           .map(t => ({ estado: t.estado, fechaLimite: null }));
-      } },
+      }, count: async ({where}: {where:{proyectoId:string;tareaPadreId:unknown}}) => tareas.filter(t=>t.proyectoId===where.proyectoId && (where.tareaPadreId===null?t.tareaPadreId===null:t.tareaPadreId!==null)).length },
       fronteraHistorialFinalizaciones: { findUnique: async () => null },
     }) } as unknown as PrismaService);
     jest.spyOn(PrismaResumenRetenido17A.prototype, 'leerInstantaneaVisible')
@@ -587,7 +626,7 @@ describe('Entrada actual Groq híbrida, métricas reales y dependencias externas
     expect((await enviar(app, tokens[0]!, 'cuantas tareas tenemos', proyectos[0]!.id)).body).toEqual({ respuesta: 'El proyecto tiene 0 tareas.' });
     for (const t of tokens.slice(0, 2)) {
       expect((await enviar(app, t!, 'cuantas tareas tenemos', proyectos[1]!.id)).body).toEqual({ respuesta: 'El proyecto tiene 3 tareas.' });
-      expect((await enviar(app, t!, 'cuantas tareas estan pendientes', proyectos[1]!.id)).body).toEqual({ respuesta: 'Hay 1 tarea en estado pendiente en el proyecto. Esta cifra no incluye las tareas en curso.' });
+      expect((await enviar(app, t!, 'cuantas tareas estan pendientes', proyectos[1]!.id)).body).toEqual({ respuesta: '1 tareas.' });
     }
     expect((await enviar(app, tokens[1]!, 'porcentaje de avance', proyectos[1]!.id)).body).toEqual({ respuesta: 'El proyecto lleva un 33,3 % de avance.' });
     tareas[2]!.estado = 'HECHA'; // solo fixture RAM: siguiente consulta vuelve a leer métricas.

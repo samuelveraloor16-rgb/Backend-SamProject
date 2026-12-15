@@ -21,7 +21,8 @@ export async function fixtureNatural(variante:number,proyectoId='proyecto-fixtur
       fechaLimite,responsable:i%3===2?null:miembros[i%2]!,vencida:esVencida({estado,fechaLimite:fechaLimite?new Date(fechaLimite):null},corte)};
   });
   const contables=tareas.filter(t=>!tareas.some(h=>h.tareaPadreId===t.id)).map(t=>({estado:t.estado,fechaLimite:t.fechaLimite?new Date(t.fechaLimite):null}));
-  const instantanea={proyecto:{id:proyectoId,nombre:'Proyecto sintético'},calculadoEn:corte,contables,
+  const fisicos={tareasPrincipales:tareas.filter(t=>t.tareaPadreId===null).length,subtareas:tareas.filter(t=>t.tareaPadreId!==null).length};
+  const instantanea={proyecto:{id:proyectoId,nombre:'Proyecto sintético'},calculadoEn:corte,contables,fisicos,
     historial:{desde:null,coberturaAcreditada:false as const,grupos:[],evidencia:null},
     resumenProyecto:{espacioId:'espacio-fixture',fechas:{fechaInicio:new Date('2026-01-01T12:00:00Z'),fechaFin:null},miembros}};
   const servicio=new MetricasService({leerInstantaneaVisible:async()=>instantanea});

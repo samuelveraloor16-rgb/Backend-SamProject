@@ -19,7 +19,10 @@ export const lockCuota17C = Prisma.sql`LOCK TABLE "cuotas_asistente_diarias" IN 
 
 export function reservaCuotaSql17C(usuarioId: string, limite = 20, instante?: Date): Prisma.Sql {
   if (!Number.isSafeInteger(limite) || limite < 1 || limite > 20) throw new CuotaIndisponible17C();
-  const tope = limite === 20 ? Prisma.sql`20` : Prisma.sql`${limite}`;
+  // Techo transversal: los límites particulares más estrictos se conservan.
+  // Todas las composiciones 17C y presupuesto usan esta misma sentencia.
+  const efectivo = Math.min(limite, 10);
+  const tope = efectivo === 10 ? Prisma.sql`10` : Prisma.sql`${efectivo}`;
   if (instante !== undefined && (!(instante instanceof Date) || !Number.isFinite(instante.getTime()))) throw new CuotaIndisponible17C();
   const reloj = instante === undefined ? Prisma.sql`clock_timestamp()` : Prisma.sql`${instante}::timestamptz`;
   return Prisma.sql`

@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { CuotaAgotada17C, CuotaIndisponible17C, type CuotaAsistente17CPort } from '../../dominio/puertos/cuota-asistente-17c.port';
 import { validarLimitesLocal, type LimitesConsumoLocal } from '../../aplicacion/asistente/politica-local-consumo';
 import { lockCuota17C, reservaCuotaSql17C, type BaseCuota17C, type TransaccionCuota17C } from './prisma-cuota-asistente-17c';
+import { liberarReservasExpiradas } from './prisma-cuota-reservas';
 import type { LimitesCuentaGroq } from '../ia/config-groq';
 import { disponibilidadGroqLocal, motivosCuentaGroq } from './disponibilidad-groq-local';
 import { diagnosticoDisponibilidadAsistente } from '../../aplicacion/asistente/diagnostico-disponibilidad';
@@ -55,7 +56,8 @@ export class PrismaPresupuestoLocal implements CuotaAsistente17CPort {
   private outputConfirmado = 0;
   private reserva: number;
   constructor(private readonly db: BaseCuota17C, private readonly limites: LimitesConsumoLocal,
-    private readonly preparacion?: { cuentaGroq: LimitesCuentaGroq; maxRoundtrips: number; deadlineMs: number; porLlamada?: boolean; egresoDisponible?: () => boolean; verificarConsentimiento?: (tx:TransaccionCuota17C, usuarioId:string)=>Promise<void>; observarAmpliacion?: (etapa: 'AMPLIACION_TPM' | 'AMPLIACION_TPD' | 'AMPLIACION_OTRO_LIMITE' | 'AMPLIACION_SALDO')=>void }) {
+    private readonly preparacion?: { cuentaGroq: LimitesCuentaGroq; maxRoundtrips: number; deadlineMs: number; porLlamada?: boolean; egresoDisponible?: () => boolean; verificarConsentimiento?: (tx:TransaccionCuota17C, usuarioId:string)=>Promise<void>; observarAmpliacion?: (etapa: 'AMPLIACION_TPM' | 'AMPLIACION_TPD' | 'AMPLIACION_OTRO_LIMITE' | 'AMPLIACION_SALDO')=>void },
+    private readonly cuotaExterna?: 'CUOTA_EXTERNA') {
     this.reserva = validarLimitesLocal(limites);
     if (preparacion?.porLlamada) this.reserva = limites.inputPorLlamada + limites.outputPorLlamada;
     if (preparacion && (!Object.values(preparacion.cuentaGroq).every(n => Number.isSafeInteger(n) && n > 0) ||
@@ -205,8 +207,10 @@ export class PrismaPresupuestoLocal implements CuotaAsistente17CPort {
           WHERE "diaUTC" = ${v.dia}::date AND (("ambito"='USUARIO' AND "clave"=${usuarioId}) OR ("ambito"='GLOBAL' AND "clave"='*'))`);
         const usado = (a: string) => Number(rows.find(r => r.ambito === a)?.tokens ?? 0);
         if (usado('USUARIO') + this.reserva > this.limites.tokensUsuarioDia || usado('GLOBAL') + this.reserva > this.limites.tokensGlobalDia) throw new CuotaAgotada17C(v.retry);
-        const cuota = await tx.$queryRaw<Array<{ admitida: boolean; retryAfterSegundos: number }>>(reservaCuotaSql17C(usuarioId, this.limites.consultasDia, v.instante));
-        if (!cuota[0]?.admitida) throw new CuotaAgotada17C(v.retry);
+        if (!this.cuotaExterna) {
+          const cuota = await tx.$queryRaw<Array<{ admitida: boolean; retryAfterSegundos: number }>>(reservaCuotaSql17C(usuarioId, this.limites.consultasDia, v.instante));
+          if (!cuota[0]?.admitida) throw new CuotaAgotada17C(v.retry);
+        }
         for (const [ambito, clave] of [['USUARIO', usuarioId], ['GLOBAL', '*']]) {
           await tx.$executeRaw(Prisma.sql`INSERT INTO "asistente_tokens_dia_local" ("ambito","clave","diaUTC","tokens")
             VALUES (${ambito},${clave},${v.dia}::date,${this.reserva})
@@ -274,6 +278,8 @@ export class PrismaPresupuestoLocal implements CuotaAsistente17CPort {
     try {
       return await this.db.$transaction(async tx => {
         await bloquear(tx); const v = await ventana(tx);
+        await tx.$executeRaw(Prisma.sql`LOCK TABLE "cuotas_asistente_reservas" IN SHARE ROW EXCLUSIVE MODE`);
+        await liberarReservasExpiradas(tx, usuarioId, v.dia);
         const rows = await tx.$queryRaw<Array<{ consultas: number; usuario: bigint; global: bigint; inciertas: number; confirmados: bigint }>>(Prisma.sql`
           SELECT COALESCE((SELECT "consumidas" FROM "cuotas_asistente_diarias" WHERE "usuarioId"=${usuarioId} AND "diaUTC"=${v.dia}::date),0)::int AS consultas,
             COALESCE((SELECT "tokens" FROM "asistente_tokens_dia_local" WHERE "ambito"='USUARIO' AND "clave"=${usuarioId} AND "diaUTC"=${v.dia}::date),0)::bigint AS usuario,
@@ -282,7 +288,8 @@ export class PrismaPresupuestoLocal implements CuotaAsistente17CPort {
             COALESCE((SELECT sum("inputReal"+"outputReal") FROM "asistente_reservas_local" WHERE "usuarioId"=${usuarioId} AND "diaUTC"=${v.dia}::date AND "estado"='FINALIZADA'),0)::bigint AS confirmados`);
         const r = rows[0]; if (!r) throw new CuotaIndisponible17C();
         const minima = this.preparacion?.porLlamada ? this.limites.inputPorLlamada+this.limites.outputPorLlamada : this.reserva;
-        const restantes = Math.max(0, Math.min(this.limites.consultasDia-r.consultas,
+        const limiteRemoto = Math.min(this.limites.consultasDia, 10);
+        const restantes = Math.max(0, Math.min(limiteRemoto-r.consultas,
           Math.floor((this.limites.tokensUsuarioDia-Number(r.usuario))/minima),
           Math.floor((this.limites.tokensGlobalDia-Number(r.global))/minima)));
         let estado = { proveedorActivo: false, invocacionDisponible: false, motivo: 'PROVEEDOR_OFF' };
@@ -309,12 +316,12 @@ export class PrismaPresupuestoLocal implements CuotaAsistente17CPort {
         return { version: this.preparacion?.porLlamada ? 'groq-por-llamada-v2' : 'local-freemium-v1', unidad: 'tokens_proveedor', diaUTC: v.dia, refillEn: v.refill,
              ...estado,
              ...(this.preparacion?.porLlamada ? { disponibilidad: diagnosticoDisponibilidadAsistente({
-               limiteConsultas: this.limites.consultasDia, consumidas: r.consultas,
+                limiteConsultas: 10, consumidas: r.consultas,
                tokensUsuario: Number(r.usuario), limiteUsuario: this.limites.tokensUsuarioDia,
                tokensGlobal: Number(r.global), limiteGlobal: this.limites.tokensGlobalDia,
                reserva: minima, egreso, motivosCuenta,
              }) } : {}),
-             politicaComercialRatificada: false, consultas: { limite: this.limites.consultasDia,
+              politicaComercialRatificada: false, consultas: { limite: 10,
             consumidas: r.consultas, saldoEfectivo: restantes },
           tokens: { limiteUsuarioDia: this.limites.tokensUsuarioDia, cargadosOReservados: Number(r.usuario),
             realesConfirmados: Number(r.confirmados), totalReal: r.inciertas > 0 ? null : Number(r.confirmados), incertidumbre: r.inciertas > 0,

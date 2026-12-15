@@ -18,6 +18,7 @@ import { RegistroHerramientasAsistente } from '../../../aplicacion/asistente/reg
 import { fuentesRetenidas17A } from '../../../infraestructura/repositorios/fuentes-retenidas-17a';
 import { prismaControlado17A } from '../../../infraestructura/repositorios/prisma-controlado-17a';
 import { PrismaCuotaAsistente17C } from '../../../infraestructura/repositorios/prisma-cuota-asistente-17c';
+import { PrismaCuotaReservas } from '../../../infraestructura/repositorios/prisma-cuota-reservas';
 import { Guarda17A } from '../../../aplicacion/asistente/guarda-17a';
 import { presentarRespuestaGroq } from '../../../aplicacion/asistente/presentar-respuesta-groq';
 import { prepararConsultaProyecto } from '../../../aplicacion/asistente/preparar-consulta-proyecto';
@@ -51,11 +52,12 @@ export function componerFronteraGroq(deps: {
        // La instancia sigue siendo por petición y solo nace tras las precondiciones remotas.
        let presupuesto: PrismaPresupuestoLocal | undefined;
        const presupuestoRemoto = () => presupuesto ??= new PrismaPresupuestoLocal(deps.prisma, c.limites,
-         { ...preparacion, observarAmpliacion:evento });
+          { ...preparacion, observarAmpliacion:evento }, 'CUOTA_EXTERNA');
       const validar = validarConsultaGroqPersistente;
        const frontera = new FronteraAsistente17B2({ identidad: deps.identidad, acceso: deps.acceso,
          fallbackAutomatico: deps.fallbackAutomatico,
-          cuotaLocal: new PrismaCuotaAsistente17C(deps.prisma, c.limites.consultasDia),
+           cuotaLocal: new PrismaCuotaAsistente17C(deps.prisma, c.limites.consultasDia),
+            reservaLocal: new PrismaCuotaReservas(deps.prisma, c.limites.consultasDia),
          prepararConsulta: async (pregunta, identidad, contexto, restante) => {
            // Un plan clásico ya validado conserva su vía rápida. Los planes ampliados
            // resuelven nombres/ambigüedad antes de admitir, nunca con credenciales del texto.
@@ -106,8 +108,10 @@ export function componerFronteraGroq(deps: {
            const cuota = presupuestoRemoto();
            let input = 0; let output = 0; let confirmada = false;
            let reservaEntrada = 0;
-          let verificarLease: () => void = () => { throw new Error('LEASE_NO_ADQUIRIDO'); };
-          try {
+           let verificarLease: () => void = () => { throw new Error('LEASE_NO_ADQUIRIDO'); };
+           // Un fallo de admisión de tokens no tiene reserva que liquidar.
+           await cuota.reservar(contexto.usuarioId);
+           try {
              const transporteDeps = { leerClave: deps.leerClave,
                verificarLease: () => verificarLease(),
                // 429/error nunca se reintenta ni publica headers/cuerpo.
