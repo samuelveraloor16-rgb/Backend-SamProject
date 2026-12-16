@@ -23,10 +23,17 @@ function escenario() {
   const miembrosTx = jest.fn(async (a: Prisma.ProyectoMiembroFindManyArgs) => a.select?.usuario ?
     [{ usuario: { id: 'persona', nombre: 'Ana' } }] : [{ usuarioId: 'persona' }]);
   const tareasTx = jest.fn(async (a: Prisma.TareaFindManyArgs) => clonarInterno17A(a.where?.subtareas ? snapshot.filter(t => !t.subtareas.length) : snapshot));
+  const rawTx = jest.fn(async (sql: TemplateStringsArray, ..._args: unknown[]) => {
+    const forma=sql.join('?').replace(/\s+/g,' ').trim();
+    if(forma==="SELECT statement_timestamp() AT TIME ZONE 'UTC' AS corte"||forma==='SELECT statement_timestamp() AS corte')return [{corte:fecha}];
+    if(forma.includes('AS "tareasPrincipales"'))return [{tareasPrincipales:snapshot.filter(t=>t.tareaPadreId===null).length,subtareas:snapshot.filter(t=>t.tareaPadreId!==null).length}];
+    if(forma.includes('FROM "eventos_finalizacion_tarea"'))return [];
+    throw new Error('SQL de fixture no acreditado');
+  });
   const tx = { proyecto: { findFirst: proyectoTx }, proyectoMiembro: { findMany: miembrosTx, count: async () => 1 },
     tarea: { findMany: tareasTx, count: async () => snapshot.length },
     membresia: { findMany: async () => [{ usuario: { id: 'persona', nombre: 'Ana' } }], count: async () => 1 },
-    $queryRaw: async (sql: TemplateStringsArray) => sql.join('').includes('statement_timestamp') ? [{ corte: fecha }] : [],
+    $queryRaw: rawTx,
     fronteraHistorialFinalizaciones: { findUnique: async () => null } };
   const transaction = jest.fn(async (f: (x: unknown) => Promise<unknown>) => {
     estado.abierta = true; try { return await f(tx); } finally { estado.abierta = false; }
@@ -38,7 +45,7 @@ function escenario() {
     membresia: { findMany: async () => estado.persona ? [{ usuarioId: 'persona' }] : [] } } as unknown as PrismaService;
   const guarda = new Guarda17A(identidad, acceso, 'p', 'e', 'u');
   const herramientas = new CapturaHerramientas17A(fuentesRetenidas17A(db, 'p', 'u', 'e'), identidad, acceso, guarda);
-  return { db, identidad, acceso, herramientas, estado, snapshot, transaction, tareasTx, proyectoTx, miembrosTx, rootTareas, rootMiembros,
+  return { db, identidad, acceso, herramientas, estado, snapshot, transaction, tareasTx, proyectoTx, miembrosTx, rootTareas, rootMiembros, rawTx,
     cambiar: () => { actuales[0]!.proyectoId = 'otro'; }, mutarOriginal: () => { snapshot[0]!.titulo = 'NO'; } };
 }
 describe('17A evidencia ORIGINAL con adaptadores reales sobre dobles (no PG)', () => {
@@ -93,6 +100,20 @@ describe('17A evidencia ORIGINAL con adaptadores reales sobre dobles (no PG)', (
     expect(c.tareasTx.mock.calls[1]![0].where).toEqual({ proyectoId: 'p' });
     expect(c.miembrosTx).toHaveBeenCalledWith({ where: { proyectoId: 'p', usuario: { membresias: { some: { espacioId: 'e' } } } },
       select: { usuario: { select: { id: true, nombre: true } } }, orderBy: { usuarioId: 'asc' } });
+  });
+  test('resumen retenido ejecuta RF22 actual: reloj UTC, agregado físico y ventana ISO en la misma tx',async()=>{
+    const c=escenario();const r=await c.herramientas.ejecutar('obtener_resumen_proyecto',{proyectoId:'p'});
+    expect(r.ok).toBe(true);if(!r.ok)throw Error('resumen');
+    expect(r.datos.datos).toMatchObject({metricas:{total:1,tareasPrincipales:1,subtareas:0}});
+    expect(c.transaction).toHaveBeenCalledTimes(1);expect(c.rawTx).toHaveBeenCalledTimes(3);
+    expect(c.rawTx.mock.calls[0]![0].join('?').replace(/\s+/g,' ').trim()).toBe("SELECT statement_timestamp() AT TIME ZONE 'UTC' AS corte");
+    expect(c.rawTx.mock.calls[1]!.slice(1)).toEqual(['p']);
+    expect(c.rawTx.mock.calls[2]!.slice(1)).toEqual(['p',expect.any(String),fecha.toISOString()]);
+  });
+  test('reloj inválido de RF22 no se sustituye por cero ni libera resultado',async()=>{
+    const c=escenario();c.rawTx.mockResolvedValueOnce([{corte:new Date(NaN)}]);
+    expect(await c.herramientas.ejecutar('obtener_resumen_proyecto',{proyectoId:'p'})).toEqual(fallo('NO_DISPONIBLE'));
+    expect(c.rawTx).toHaveBeenCalledTimes(1);
   });
   test('mutación del origen y de resultado no altera evidencia privada ni otra operación', async () => {
     const a = escenario(); const b = escenario();

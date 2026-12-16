@@ -106,15 +106,20 @@ export class PrismaResumenRetenido17A implements MetricasRepository {
             if (key === '$queryRaw') return async (sql: TemplateStringsArray, ...args: unknown[]) => {
               const forma = sql.join('?').replace(/\s+/g, ' ').trim();
               if (++raws === 1) {
-                if (forma !== 'SELECT statement_timestamp() AS corte' || args.length) throw new LecturaAsistenteNoDisponible();
+                if (forma !== "SELECT statement_timestamp() AT TIME ZONE 'UTC' AS corte" || args.length) throw new LecturaAsistenteNoDisponible();
                 const r = await target.$queryRaw<{ corte: Date }[]>(sql);
                 corte = r[0]?.corte;
                 if (!(corte instanceof Date) || !Number.isFinite(corte.getTime())) throw new LecturaAsistenteNoDisponible();
                 return r;
               }
-              const esperado = `SELECT (date_trunc('week', "ocurridoEn" AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') AS inicio, count(*)::integer AS finalizaciones FROM "eventos_finalizacion_tarea" WHERE "proyectoId" = ? AND "tipo" = 'FINALIZADA' AND "contable" = true AND "ocurridoEn" >= ? AND "ocurridoEn" < ? GROUP BY 1 ORDER BY 1 LIMIT 5`;
-              if (raws !== 2 || forma !== esperado || args.length !== 3 || args[0] !== p ||
-                !(args[1] instanceof Date) || args[2] !== corte) throw new LecturaAsistenteNoDisponible();
+              if (raws === 2) {
+                const fisicos = `SELECT count(*) FILTER (WHERE "tareaPadreId" IS NULL)::integer AS "tareasPrincipales", count(*) FILTER (WHERE "tareaPadreId" IS NOT NULL)::integer AS "subtareas" FROM "tareas" WHERE "proyectoId" = ?`;
+                if (!hojas || forma !== fisicos || args.length !== 1 || args[0] !== p) throw new LecturaAsistenteNoDisponible();
+                return target.$queryRaw(sql, ...args);
+              }
+              const esperado = `SELECT date_trunc('week', "ocurridoEn" AT TIME ZONE 'UTC') AS inicio, count(*)::integer AS finalizaciones FROM "eventos_finalizacion_tarea" WHERE "proyectoId" = ? AND "tipo" = 'FINALIZADA' AND "contable" = true AND "ocurridoEn" >= ?::timestamptz AND "ocurridoEn" < ?::timestamptz GROUP BY 1 ORDER BY 1 LIMIT 5`;
+              if (raws !== 3 || forma !== esperado || args.length !== 3 || args[0] !== p ||
+                typeof args[1] !== 'string' || !Number.isFinite(Date.parse(args[1])) || args[2] !== corte?.toISOString()) throw new LecturaAsistenteNoDisponible();
               return target.$queryRaw(sql, ...args);
             };
             throw new LecturaAsistenteNoDisponible();
@@ -122,7 +127,7 @@ export class PrismaResumenRetenido17A implements MetricasRepository {
           const resultado = await callback(txLocal);
           if (resultado === null) return resultado;
           const todos = await tx.tarea.findMany({ where: { proyectoId: p }, select: seleccion });
-          if (!hojas || !miembros || raws !== 2 || !frontera || !coherente(todos, p) || firma(hojas) !== firma(todos.filter(t => t.subtareas.length === 0)))
+          if (!hojas || !miembros || raws !== 3 || !frontera || !coherente(todos, p) || firma(hojas) !== firma(todos.filter(t => t.subtareas.length === 0)))
             throw new LecturaAsistenteNoDisponible();
           this.#testigos = clonarInterno17A(todos);
           this.#miembros = clonarInterno17A(miembros);
