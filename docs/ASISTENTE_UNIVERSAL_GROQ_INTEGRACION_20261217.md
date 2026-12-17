@@ -29,17 +29,23 @@
 - Caso focal HTTP universal de cuota/idempotencia/continuidad: 1 PASS, 28 omitidos.
 - ESLint focal de los archivos modificados: PASS.
 - Typecheck focal de los ocho archivos productivos modificados: PASS.
-- Typecheck general: bloqueado únicamente por el cliente Prisma preexistente ausente
-  `.artifacts/operacion-global-pg-local-prisma/client`; los archivos nuevos sí fueron
-  compilados por ts-jest en las suites focales. No se generó ni alteró ese artefacto.
+- El primer typecheck/build general quedó bloqueado por el cliente Prisma generado
+  ausente `.artifacts/operacion-global-pg-local-prisma/client`. Se ejecutó su generador
+  local existente (schema validado, sin DB ni migración); después typecheck general,
+  `nest build` y build aislado `.artifacts/groq-cierre` finalizaron PASS.
+- Diagnóstico de custodia: `CUSTODIA_METADATOS_OK_SIN_CREAR_LEER_NI_DPAPI`.
+- El preflight del host fijo fue denegado porque este worktree no contiene su sandbox
+  fijo `.expo-go-sandbox-b679e217`; no se copió la custodia/sandbox privada de otro
+  checkout, no se leyó secreto y no se inició Nest ni un listener.
 
 No se repitieron suites históricas, no hubo migración, red al proveedor, lectura de
 DPAPI, clave, SMTP ni datos reales. Los tres untracked preexistentes se preservaron.
 
 ## Estado operativo y decisión
 
-**Fallback Groq OFF.** Todavía no se ejecutó el único ensayo remoto sintético. No se
-debe activar hasta acreditar build protegido, identidad/ACL/manifest de custodia por
-metadatos (sin leer el secreto) y completar una única consulta sintética no resoluble
-localmente con concurrencia1 y límites Free vigentes. Cualquier fallo o ambigüedad
-mantiene OFF, sin segundo intento automático.
+**Fallback Groq OFF.** No se ejecutó el único ensayo remoto sintético: aunque build y
+metadatos de custodia pasaron, el host fijo no acreditó su sandbox en este worktree.
+No se debe activar hasta resolver esa precondición sin copiar/mover secretos y
+completar una única consulta sintética no resoluble localmente con concurrencia1 y
+límites Free vigentes. Cualquier fallo o ambigüedad mantiene OFF, sin segundo intento
+automático.
