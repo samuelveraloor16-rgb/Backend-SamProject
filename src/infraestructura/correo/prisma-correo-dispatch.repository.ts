@@ -1,17 +1,18 @@
 import { randomUUID } from 'crypto';
-import type { CorreoOutbox } from '@prisma/client';
 import type { CorreoDispatchRepository, EvidenciaCorreoVerificado, ReservaCorreo, ResultadoCorreo } from '../../dominio/puertos/correo-eventos';
 import type { PrismaService } from '../prisma/prisma.service';
 import { finalizarIoCorreo, identidadCorreo, iniciarIoCorreo } from './prisma-correo-outbox';
 
-/** No se inventa TTL ni vigencia de una asignación A→B→A. Hasta ratificar e
- * integrar esa evidencia, asignaciones/comentarios válidos quedan diferidos.
- * La inyección explícita sirve a pruebas aisladas y a una futura política aprobada. */
-export type VigenciaCorreo = (evento: Readonly<CorreoOutbox>, ahora: Date) => Promise<boolean>;
+export const VIGENCIA_CORREO_MS = 24 * 60 * 60 * 1000;
+
+/** El borde de 24h es inclusivo. Instantes futuros y edades >24h son inválidos. */
+export function dentroDeVigenciaCorreo(ocurridoEn: Date, ahora: Date): boolean {
+  const edad = ahora.getTime() - ocurridoEn.getTime();
+  return Number.isFinite(edad) && edad >= 0 && edad <= VIGENCIA_CORREO_MS;
+}
 
 export class PrismaCorreoDispatchRepository implements CorreoDispatchRepository {
-  constructor(private readonly prisma: PrismaService,
-    private readonly vigencia: VigenciaCorreo = async () => false) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   async recuperar(): Promise<void> {
     // Recuperación acotada; nunca convierte un EN_IO abandonado en reenviable.
@@ -87,10 +88,19 @@ export class PrismaCorreoDispatchRepository implements CorreoDispatchRepository 
           || evento.digest !== identidadCorreo({ claveUnica: `${prefijo}:${tarea.id}:${evento.usuarioId}:${fecha.toISOString()}`, usuarioId: evento.usuarioId })
           || evento.ocurridoEn.getTime() !== fecha.getTime() - (previa ? 86400000 : 0)
           || evento.ocurridoEn > ahora || (previa && fecha <= ahora)) { await descartar(); return null; }
-      } else if (!await this.vigencia(evento, ahora)) { await diferir(); return null; }
+      }
+      // Todos los eventos caducan a las 24h inclusive. Para asignaciones y
+      // comentarios, cualquier mutación posterior de la tarea (incluidas
+      // reasignación A→B→A, finalización y reapertura) hace obsoleto el evento.
+      // El propio UPDATE de asignación precede al ocurridoEn tomado del reloj BD.
+      if (!dentroDeVigenciaCorreo(evento.ocurridoEn, ahora)
+        || ((!vencimiento) && tarea.actualizadoEn > evento.ocurridoEn)) {
+        await descartar(); return null;
+      }
       // El usuario está bloqueado: evidencia corresponde a la dirección actual.
-      // Ausencia de evidencia NO es rechazo ni descarte permanente.
-      if (!await evidencia.acredita(evento.usuarioId, usuario.email)) { await diferir(); return null; }
+      // Ausencia/revocación de evidencia consume terminalmente esta intención:
+      // habilitar o verificar después nunca libera correo histórico.
+      if (!await evidencia.acredita(evento.usuarioId, usuario.email)) { await descartar(); return null; }
       const reserva = await iniciarIoCorreo(tx, digest, randomUUID());
       return reserva ? { ...reserva, direccion: usuario.email } : null;
     }, { timeout: 10000, maxWait: 5000 });

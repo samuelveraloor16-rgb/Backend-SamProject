@@ -26,7 +26,8 @@ export interface CorreoDispatchRepository {
   recuperar(): Promise<void>;
   candidatos(): Promise<string[]>;
   /** Con locks y reloj BD, revalida toda elegibilidad y dirección ACTUAL.
-   * Sin evidencia o política de vigencia devuelve null sin consumir presupuesto. */
+   * Toda supresión devuelve null sin consumir presupuesto SMTP; la ausencia o
+   * revocación de evidencia se registra terminalmente para impedir retroactividad. */
   preparar(digest: string, evidencia: EvidenciaCorreoVerificado): Promise<(ReservaCorreo & { direccion: string }) | null>;
   finalizar(reserva: ReservaCorreo, resultado: ResultadoCorreo): Promise<void>;
 }

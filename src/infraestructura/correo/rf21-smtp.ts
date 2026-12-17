@@ -25,6 +25,20 @@ export function clasificarErrorCorreo(error: unknown): ResultadoCorreo {
 }
 
 type Transporte = { sendMail: (mail: { from: string; to: string; subject: string; text: string }) => Promise<{ accepted?: unknown[] }> };
+export type CorreoCapturado = { destino: string; capturadoEn: Date };
+
+/** Transporte exclusivo para pruebas: captura en memoria, no lee credenciales ni
+ * crea sockets. Se inyecta como provider del dispatcher, nunca en el módulo Nest. */
+export class TransporteCorreoPrueba implements CorreoEventosProvider {
+  readonly capturas: CorreoCapturado[] = [];
+  constructor(private readonly reloj: () => Date = () => new Date()) {}
+  habilitado(): boolean { return true; }
+  enviar(destino: string): Promise<ResultadoCorreo> {
+    this.capturas.push({ destino, capturadoEn: this.reloj() });
+    return Promise.resolve({ estado: 'ACEPTADO' });
+  }
+}
+
 export class Rf21Smtp implements CorreoEventosProvider {
   constructor(private readonly variables: () => Variables = () => process.env,
     private readonly crear: (opciones: NonNullable<ReturnType<typeof configuracionCorreo>>) => Transporte = opciones => nodemailer.createTransport(opciones)) {}

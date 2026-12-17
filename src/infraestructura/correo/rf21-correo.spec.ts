@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { CorreoDispatcher, siguienteCorreo } from '../../aplicacion/correo/correo-dispatcher';
 import { SinEvidenciaCorreo } from '../../dominio/puertos/correo-eventos';
 import type { CorreoDispatchRepository, EventoCorreo, ReservaCorreo } from '../../dominio/puertos/correo-eventos';
-import { clasificarErrorCorreo, configuracionCorreo, Rf21Smtp } from './rf21-smtp';
+import { clasificarErrorCorreo, configuracionCorreo, Rf21Smtp, TransporteCorreoPrueba } from './rf21-smtp';
 import { finalizarIoCorreo, identidadCorreo, iniciarIoCorreo, recuperarIoCorreo, registrarCorreo } from './prisma-correo-outbox';
 
 const env = { SMTP_CONFIG_SOURCE: 'RF21_LEGACY', RF21_CORREO_ENABLED: 'true', RF21_SMTP_HOST: 'smtp.example.org', RF21_SMTP_PORT: '587',
@@ -43,6 +43,11 @@ describe('RF21 correo: configuración y SMTP sin red', () => {
     expect(await new Rf21Smtp(() => env, crear).enviar('current@example.org')).toEqual({ estado: 'ACEPTADO' });
     expect(sendMail.mock.calls[0][0]).toEqual({ from: env.RF21_SMTP_FROM, to: 'current@example.org',
       subject: 'Notificación de SamProject', text: 'Tienes un aviso. Consulta SamProject para ver los detalles.' });
+  });
+  it('transporte de prueba captura sin configuración, credenciales ni red', async () => {
+    const transporte = new TransporteCorreoPrueba(() => new Date('2026-12-16T00:00:00Z'));
+    expect(await transporte.enviar('actual@example.invalid')).toEqual({ estado: 'ACEPTADO' });
+    expect(transporte.capturas).toEqual([{ destino: 'actual@example.invalid', capturadoEn: new Date('2026-12-16T00:00:00Z') }]);
   });
 });
 
