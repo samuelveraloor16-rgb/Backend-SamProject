@@ -13,6 +13,9 @@ export class AttachmentHmac {
       keyHmac: digest([this.namespaceVersion, actor, operation, key]),
       contentHmac: digest([this.namespaceVersion, actor, operation, resource, content]) };
   }
+  keyHmac(actor: string, operation: ReplayScope['operation'], key: string): string {
+    return createHmac('sha256', this.secret).update(JSON.stringify([this.namespaceVersion, actor, operation, key])).digest('hex');
+  }
   matchesUpload(scope: ReplayScope, file: { filename: string; mimeType: string; bytes: bigint; digest: string }): boolean {
     if (scope.operation !== 'POST_ADJUNTO' || scope.namespaceVersion !== this.namespaceVersion ||
         file.bytes < 1n || file.bytes > 5242880n) return false;

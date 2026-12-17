@@ -3,11 +3,24 @@ import type { Claim, DeletionProcessorRepository } from '../application/ports';
 import { appendAttachmentHistorial } from '../../infraestructura/repositorios/prisma-historial-append';
 import { attachmentMetadata, dbNow, lockLedger, reservation, type Tx } from './transaction-helpers';
 
-type Order = { id: string; reservaId: string; espacioId: string; proyectoId: string; tareaId: string;
-  generacion: bigint; fence: bigint; leaseHasta: Date | null; estado: string; proximaEjecucionEn: Date };
+type Order = { id: string; reservaId: string; espacioId: string; proyectoId: string; tareaId: string; clave: string; version: string | null;
+  generacion: bigint; fence: bigint; leaseHasta: Date | null; estado: string; proximaEjecucionEn: Date; intentos: number };
+export type DeletionTarget = Readonly<{ reservaId: string; key: string; version: string | undefined; digest: string | undefined; intentos: number }>;
 /** Durable repository only: no worker, storage calls, DI or timer. */
 export class PrismaAttachmentDeletionRepository implements DeletionProcessorRepository {
   constructor(private readonly db: Pick<PrismaClient, '$transaction'>) {}
+  /** Read durable order target for the worker. Never grants authority: every
+   * mutation still CASes the locked order/lease in acknowledge/retry. */
+  async describe(claim: Claim): Promise<DeletionTarget | null> {
+    return this.db.$transaction(async tx => {
+      const [o] = await tx.$queryRaw<Order[]>`SELECT * FROM ordenes_eliminar_adjuntos WHERE id=${claim.id}`;
+      if (!o || o.estado !== 'EN_CURSO' || o.generacion !== claim.generation || o.fence !== claim.fence) return null;
+      const [r] = await tx.$queryRaw<{ clave: string; version: string | null; digest: string | null }[]>`SELECT clave,version,digest FROM reservas_adjuntos WHERE id=${o.reservaId}`;
+      if (!r || r.clave !== o.clave) return null;
+      return { reservaId: o.reservaId, key: o.clave, version: o.version && o.version !== 'null' ? o.version : undefined,
+        digest: r.digest ?? undefined, intentos: o.intentos };
+    });
+  }
   private async locked(tx: Tx, id: string): Promise<Order | undefined> {
     const [hint] = await tx.$queryRaw<Order[]>`SELECT * FROM ordenes_eliminar_adjuntos WHERE id=${id}`;
     if (!hint) return;

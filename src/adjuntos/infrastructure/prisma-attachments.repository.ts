@@ -7,6 +7,9 @@ import { LIMITS, promote, received, reserve, validFilename, type Attempt, type O
 import { appendAttachmentHistorial } from '../../infraestructura/repositorios/prisma-historial-append';
 import { attachmentMetadata, captureTaskReservations, dbNow, lockLedger, reservation, tombstone, type ReservationRow, type Tx } from './transaction-helpers';
 
+type PublicRow = { id: string; tareaId: string; nombreArchivo: string; mimeType: string; tamanoBytes: number; subidoPorId: string; estado: 'ANALIZANDO' | 'LISTO'; creadoEn: Date };
+export type PublicAttachmentMetadata = { id: string; tareaId: string; nombreArchivo: string; mimeType: string; tamanoBytes: number; subidoPorId: string; estado: 'ANALIZANDO' | 'LISTO'; creadoEn: string };
+function publicRow(r: PublicRow): PublicAttachmentMetadata { return { id: r.id, tareaId: r.tareaId, nombreArchivo: r.nombreArchivo, mimeType: r.mimeType, tamanoBytes: r.tamanoBytes, subidoPorId: r.subidoPorId, estado: r.estado, creadoEn: r.creadoEn.toISOString() }; }
 type Marker = { actorId: string; operacion: string; claveHmac: string; recursoId: string;
   contenidoHmac: string; namespaceVersion: string; reservaId: string | null; confirmadoEn: Date | null; expiraEn: Date };
 type Context = { espacioId: string; proyectoId: string; tareaId: string; archivado: boolean; rol: string };
@@ -244,6 +247,135 @@ export class PrismaAttachmentRepository implements AttachmentTransactions, Idemp
     });
   }
   /** Standalone internal maintenance entry; cascades MUST use same-TX helper, not this method. */
+  async hasConfirmedPost(actor: string, keyHmac: string): Promise<boolean> {
+    return this.db.$transaction(async tx => {
+      const [row] = await tx.$queryRaw<{ x: number }[]>`SELECT 1 AS x FROM idempotencias_adjuntos
+        WHERE "actorId"=${actor} AND operacion='POST_ADJUNTO' AND "claveHmac"=${keyHmac}
+          AND "confirmadoEn" IS NOT NULL AND "expiraEn" > clock_timestamp() LIMIT 1`;
+      return !!row;
+    });
+  }
+  async replayUpload(scope: ReplayScope): Promise<PublicAttachmentMetadata | null> {
+    if (scope.operation !== 'POST_ADJUNTO') throw new Error('ADJUNTO_OPERATION');
+    return this.db.$transaction(async tx => {
+      await this.authorize(tx, scope);
+      const marker = await this.marker(tx, scope);
+      const now = await dbNow(tx);
+      const status = this.status(marker, scope, now);
+      if (status === 'conflict') throw new ConflictException('Conflicto de solicitud');
+      if (status === 'pending') throw new ConflictException('Solicitud en curso');
+      if (status !== 'replay') return null;
+      await this.verifyReplay(tx, scope, marker, status);
+      const rows = await tx.$queryRaw<PublicRow[]>`SELECT a.id,a."tareaId",a."nombreArchivo",a."mimeType",a."tamanoBytes",a."subidoPorId",r.estado,a."creadoEn"
+        FROM adjuntos a JOIN reservas_adjuntos r ON r.id=a."reservaId" JOIN tareas t ON t.id=a."tareaId" JOIN proyectos p ON p.id=t."proyectoId"
+        WHERE a."reservaId"=${marker!.reservaId} AND r."tareaId"=a."tareaId" AND r."actorId"=a."subidoPorId" AND r."espacioId"=p."espacioId"
+          AND p."eliminadoEn" IS NULL AND r."liberadoEn" IS NULL AND r.estado IN ('ANALIZANDO','LISTO')
+          AND r.version IS NOT NULL AND r.digest ~ '^[a-f0-9]{64}$' AND r."bytesReales"=a."tamanoBytes"`;
+      return rows[0] ? publicRow(rows[0]) : null;
+    });
+  }
+  async confirmReceived2D(claim: Claim, evidence: { object: ObjectIdentity; bytes: bigint },
+    metadata: { filename: string; mimeType: 'application/pdf' | 'image/png' | 'image/jpeg' }): Promise<PublicAttachmentMetadata | null> {
+    if (!validFilename(metadata.filename) || !['application/pdf', 'image/png', 'image/jpeg'].includes(metadata.mimeType) ||
+        evidence.bytes < 1n || evidence.bytes > LIMITS.file || !evidence.object.key || !evidence.object.version ||
+        evidence.object.version === 'null' || !/^[a-f0-9]{64}$/.test(evidence.object.digest)) return null;
+    return this.withAttempt(claim.id, async (tx, r, c) => {
+      const now = await dbNow(tx);
+      if (c.archivado || !this.current(r, claim, now) || r.estado !== 'CUARENTENA' || evidence.object.key !== r.clave) return null;
+      const [intent] = await tx.$queryRaw<{ clave: string; generacion: bigint; fence: bigint; digestEsperado: string;
+        bytesEsperados: bigint; nombreArchivo: string; mimeType: string; versionObservada: string | null }[]>`SELECT * FROM intenciones_put_adjuntos WHERE "reservaId"=${r.id} FOR UPDATE`;
+      if (!intent || intent.clave !== r.clave || intent.generacion !== claim.generation || intent.fence !== claim.fence ||
+          intent.digestEsperado !== evidence.object.digest || intent.bytesEsperados !== evidence.bytes ||
+          intent.nombreArchivo !== metadata.filename || intent.mimeType !== metadata.mimeType ||
+          intent.versionObservada !== evidence.object.version) return null;
+      const a = received(toAttempt(r), evidence.object, evidence.bytes);
+      await tx.$executeRaw`UPDATE ledger_adjuntos_espacio SET "bytesOcupados"="bytesOcupados"-${r.bytesContabilizados}+${a.bytes} WHERE "espacioId"=${r.espacioId}`;
+      const count = await tx.$executeRaw`UPDATE reservas_adjuntos SET estado='ANALIZANDO', "bytesContabilizados"=${a.bytes},
+        "bytesReales"=${a.bytes}, version=${evidence.object.version}, digest=${evidence.object.digest}, "ioTerminadoEn"=${now},
+        "leaseHasta"=${now}, "proximaEjecucionEn"=${now}, "proyectoId"=${c.proyectoId}
+        WHERE id=${r.id} AND generacion=${claim.generation} AND fence=${claim.fence} AND estado='CUARENTENA' AND "liberadoEn" IS NULL`;
+      if (count !== 1) throw new Error('ADJUNTO_CAS');
+      await tx.$executeRaw`INSERT INTO adjuntos (id,"nombreArchivo","mimeType","tamanoBytes","tareaId","subidoPorId","reservaId","creadoEn")
+        VALUES (${r.id},${metadata.filename},${metadata.mimeType},${Number(a.bytes)},${r.tareaId},${r.actorId},${r.id},${now})`;
+      const inserted = await attachmentMetadata(tx, r);
+      if (!inserted) throw new Error('ADJUNTO_METADATA');
+      await appendAttachmentHistorial(tx, { ...r, id: inserted.id, proyectoId: c.proyectoId }, r.actorId, 'ADJUNTO_ACEPTADO',
+        { mimeType: metadata.mimeType, bytes: Number(a.bytes) });
+      const marker = await tx.$executeRaw`UPDATE idempotencias_adjuntos SET "confirmadoEn"=${now}, "expiraEn"=${new Date(now.getTime() + 86400000)}
+        WHERE "reservaId"=${r.id} AND "confirmadoEn" IS NULL`;
+      if (marker !== 1) throw new Error('ADJUNTO_MARKER');
+      return { id: r.id, tareaId: r.tareaId, nombreArchivo: metadata.filename, mimeType: metadata.mimeType,
+        tamanoBytes: Number(a.bytes), subidoPorId: r.actorId, estado: 'ANALIZANDO', creadoEn: now.toISOString() };
+    });
+  }
+  async claimScan(leaseMs = 120000): Promise<{ claim: Claim; object: ObjectIdentity } | null> {
+    if (leaseMs !== 120000) throw new Error('ADJUNTO_LEASE');
+    return this.db.$transaction(async tx => {
+      const [hint] = await tx.$queryRaw<{ id: string; espacioId: string }[]>`SELECT r.id,r."espacioId" FROM reservas_adjuntos r
+        WHERE r.estado='ANALIZANDO' AND r."ioTerminadoEn" IS NOT NULL AND r.version IS NOT NULL AND r.digest IS NOT NULL
+          AND r."liberadoEn" IS NULL
+          AND (r."leaseHasta" IS NULL OR r."leaseHasta" <= clock_timestamp())
+          AND r."proximaEjecucionEn" <= clock_timestamp()
+          AND EXISTS (SELECT 1 FROM intenciones_put_adjuntos i WHERE i."reservaId"=r.id)
+          AND EXISTS (SELECT 1 FROM adjuntos a WHERE a."reservaId"=r.id)
+        ORDER BY r."proximaEjecucionEn", r.id LIMIT 1`;
+      if (!hint) return null;
+      await lockLedger(tx, hint.espacioId);
+      const r = await reservation(tx, hint.id);
+      const now = await dbNow(tx);
+      if (!r || r.espacioId !== hint.espacioId || r.estado !== 'ANALIZANDO' || r.liberadoEn || r.ioTerminadoEn === null ||
+          !r.version || !r.digest || (r.leaseHasta && r.leaseHasta > now) || (r.proximaEjecucionEn && r.proximaEjecucionEn > now)) return null;
+      const leaseUntil = now.getTime() + leaseMs;
+      const [updated] = await tx.$queryRaw<{ fence: bigint }[]>`UPDATE reservas_adjuntos SET fence=fence+1,
+        "leaseHasta"=${new Date(leaseUntil)},"proximaEjecucionEn"=${now}
+        WHERE id=${r.id} AND generacion=${r.generacion} AND fence=${r.fence} AND estado='ANALIZANDO'
+          AND "liberadoEn" IS NULL AND fence < 9223372036854775807 RETURNING fence`;
+      if (!updated) return null;
+      return { claim: { id: r.id, generation: r.generacion, fence: updated.fence, leaseUntil },
+        object: { key: r.clave, version: r.version, digest: r.digest } };
+    });
+  }
+  async deferScan(claim: Claim, nextAt: Date): Promise<boolean> {
+    return this.db.$transaction(async tx => {
+      const [hint] = await tx.$queryRaw<{ espacioId: string }[]>`SELECT "espacioId" FROM reservas_adjuntos WHERE id=${claim.id}`;
+      if (!hint) return false;
+      await lockLedger(tx, hint.espacioId);
+      const r = await reservation(tx, claim.id);
+      const now = await dbNow(tx);
+      if (!r || r.espacioId !== hint.espacioId || !this.current(r, claim, now) || r.estado !== 'ANALIZANDO' || r.liberadoEn) return false;
+      const count = await tx.$executeRaw`UPDATE reservas_adjuntos SET "leaseHasta"=NULL,"proximaEjecucionEn"=${nextAt}
+        WHERE id=${r.id} AND generacion=${claim.generation} AND fence=${claim.fence} AND estado='ANALIZANDO' AND "liberadoEn" IS NULL`;
+      return count === 1;
+    });
+  }
+  async finalize2D(claim: Claim, scan: Scan): Promise<boolean> {
+    return this.db.$transaction(async tx => {
+      const [hint] = await tx.$queryRaw<{ espacioId: string }[]>`SELECT "espacioId" FROM reservas_adjuntos WHERE id=${claim.id}`;
+      if (!hint) return false;
+      await lockLedger(tx, hint.espacioId);
+      const r = await reservation(tx, claim.id);
+      const now = await dbNow(tx);
+      if (!r || r.espacioId !== hint.espacioId || !this.current(r, claim, now) || r.estado !== 'ANALIZANDO' || r.liberadoEn) return false;
+      const metas = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM adjuntos WHERE "reservaId"=${r.id} FOR UPDATE`;
+      if (metas.length !== 1 || !metas[0]) return false;
+      if (!r.version || !r.digest || r.ioTerminadoEn === null) return false;
+      const [intent] = await tx.$queryRaw<{ versionObservada: string | null }[]>`SELECT "versionObservada" FROM intenciones_put_adjuntos WHERE "reservaId"=${r.id} FOR UPDATE`;
+      if (!intent || intent.versionObservada !== r.version) return false;
+      if (scan.kind === 'clean') {
+        if (scan.object.key !== r.clave || scan.object.version !== r.version || scan.object.digest !== r.digest ||
+            !scan.engine.trim() || !scan.policy.trim()) return false;
+        const count = await tx.$executeRaw`UPDATE reservas_adjuntos SET estado='LISTO', "evidenciaMotor"=${scan.engine},
+          "evidenciaPolitica"=${scan.policy}, "leaseHasta"=NULL
+          WHERE id=${r.id} AND generacion=${claim.generation} AND fence=${claim.fence} AND estado='ANALIZANDO' AND "liberadoEn" IS NULL`;
+        if (count !== 1) throw new Error('ADJUNTO_CAS');
+        await appendAttachmentHistorial(tx, { ...r, id: metas[0].id, proyectoId: r.proyectoId }, null, 'ADJUNTO_LISTO');
+        return true;
+      }
+      await tombstone(tx, r, null);
+      return false;
+    });
+  }
+
   async captureBeforeCascade(context: { workspace: string; taskIds: readonly string[] }): Promise<void> {
     await this.db.$transaction(async tx => {
       await lockLedger(tx, context.workspace);

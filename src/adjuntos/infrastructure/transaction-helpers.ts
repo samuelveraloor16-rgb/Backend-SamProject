@@ -9,7 +9,7 @@ export type ReservationRow = {
   clave: string; version: string | null; digest: string | null; estado: State;
   bytesContabilizados: bigint; bytesReales: bigint | null; slotOcupado: boolean;
   generacion: bigint; fence: bigint; leaseHasta: Date | null;
-  ioTerminadoEn: Date | null; liberadoEn: Date | null;
+  ioTerminadoEn: Date | null; liberadoEn: Date | null; proximaEjecucionEn?: Date;
 };
 export async function dbNow(tx: Tx): Promise<Date> {
   const [row] = await tx.$queryRaw<{ now: Date }[]>`SELECT date_trunc('milliseconds', clock_timestamp()) AS now`;
