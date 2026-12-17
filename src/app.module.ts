@@ -56,6 +56,11 @@ import { ETIQUETA_REPOSITORY } from './dominio/puertos/etiqueta.repository';
 import { PASSWORD_HASHER } from './dominio/puertos/password-hasher.port';
 import { TOKEN_SERVICE } from './dominio/puertos/token-service.port';
 import { MAILER } from './dominio/puertos/mailer.port';
+import { VerificacionCorreoService } from './aplicacion/perfil/verificacion-correo.service';
+import { VerificacionCorreoController } from './interfaces/http/verificacion-correo.controller';
+import { PrismaVerificacionCorreoRepository } from './infraestructura/repositorios/prisma-verificacion-correo.repository';
+import { CORREO_VERIFICACION_SENDER, VERIFICACION_CORREO_REPOSITORY } from './dominio/puertos/verificacion-correo.port';
+import { VerificacionSmtp } from './infraestructura/correo/verificacion-smtp';
 
 @Module({
   imports: [
@@ -79,7 +84,7 @@ import { MAILER } from './dominio/puertos/mailer.port';
     PushSchedulingModule,
     CorreoModule,
   ],
-  controllers: [HistorialController, AuthController, PerfilController, EspaciosController, InvitacionesController, ProyectosController, TareasController, EtiquetasController, ComentariosController, DispositivosController, PreferenciasController],
+  controllers: [HistorialController, AuthController, PerfilController, VerificacionCorreoController, EspaciosController, InvitacionesController, ProyectosController, TareasController, EtiquetasController, ComentariosController, DispositivosController, PreferenciasController],
   providers: [
     { provide: HISTORIAL_REPOSITORY, useClass: PrismaHistorialRepository },
     PreferenciasService,
@@ -87,6 +92,7 @@ import { MAILER } from './dominio/puertos/mailer.port';
     AuthService,
     DispositivosService,
     PerfilService,
+    VerificacionCorreoService,
     EspaciosService,
     ProyectosService,
     TareasService,
@@ -95,6 +101,9 @@ import { MAILER } from './dominio/puertos/mailer.port';
     { provide: COMENTARIOS_REPOSITORY, useClass: PrismaComentariosRepository },
     JwtStrategy,
     { provide: USUARIO_REPOSITORY, useClass: PrismaUsuarioRepository },
+    PrismaVerificacionCorreoRepository,
+    { provide: VERIFICACION_CORREO_REPOSITORY, useExisting: PrismaVerificacionCorreoRepository },
+    { provide: CORREO_VERIFICACION_SENDER, useClass: VerificacionSmtp },
     { provide: ESPACIO_REPOSITORY, useClass: PrismaEspacioRepository },
     { provide: PROYECTO_REPOSITORY, useClass: PrismaProyectoRepository },
     { provide: TAREA_REPOSITORY, useClass: PrismaTareaRepository },

@@ -11,6 +11,10 @@ import {
   type DatosActualizarPerfil,
 } from '../../dominio/puertos/usuario.repository';
 import {
+  VERIFICACION_CORREO_REPOSITORY,
+  type VerificacionCorreoRepository,
+} from '../../dominio/puertos/verificacion-correo.port';
+import {
   PASSWORD_HASHER,
   type PasswordHasher,
 } from '../../dominio/puertos/password-hasher.port';
@@ -34,6 +38,7 @@ export class PerfilService {
   constructor(
     @Inject(USUARIO_REPOSITORY) private readonly usuarios: UsuarioRepository,
     @Inject(PASSWORD_HASHER) private readonly hasher: PasswordHasher,
+    @Inject(VERIFICACION_CORREO_REPOSITORY) private readonly verificacion: VerificacionCorreoRepository,
   ) {}
 
   async obtener(usuarioId: string): Promise<PerfilPublico> {
@@ -45,14 +50,28 @@ export class PerfilService {
   }
 
   async actualizar(usuarioId: string, dto: ActualizarPerfilDto): Promise<PerfilPublico> {
-    if (dto.nombre === undefined && dto.fotoUrl === undefined) {
+    if (dto.nombre === undefined && dto.fotoUrl === undefined && dto.email === undefined) {
       throw new BadRequestException('No hay cambios que aplicar');
     }
     const datos: DatosActualizarPerfil = {};
     if (dto.nombre !== undefined) datos.nombre = dto.nombre.trim();
     // '' o null explícito borran la foto
     if (dto.fotoUrl !== undefined) datos.fotoUrl = dto.fotoUrl === '' ? null : dto.fotoUrl;
-    const usuario = await this.usuarios.actualizarPerfil(usuarioId, datos);
+    if (dto.email !== undefined) {
+      const email = dto.email.trim().toLowerCase();
+      const actual = await this.usuarios.buscarPorId(usuarioId);
+      if (!actual) throw new UnauthorizedException('Usuario no encontrado');
+      if (email !== actual.email) {
+        const ocupado = await this.usuarios.buscarPorEmail(email);
+        if (ocupado) throw new BadRequestException('No se pudo actualizar el correo');
+        try { await this.verificacion.cambiarCorreoYRevocar(usuarioId, email); }
+        catch { throw new BadRequestException('No se pudo actualizar el correo'); }
+      }
+    }
+    const usuario = Object.keys(datos).length
+      ? await this.usuarios.actualizarPerfil(usuarioId, datos)
+      : await this.usuarios.buscarPorId(usuarioId);
+    if (!usuario) throw new UnauthorizedException('Usuario no encontrado');
     return aPerfil(usuario);
   }
 

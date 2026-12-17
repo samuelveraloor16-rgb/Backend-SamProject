@@ -7,6 +7,7 @@ import {
   UsuarioEntity,
 } from '../../dominio/puertos/usuario.repository';
 import { PASSWORD_HASHER, PasswordHasher } from '../../dominio/puertos/password-hasher.port';
+import { VERIFICACION_CORREO_REPOSITORY, VerificacionCorreoRepository } from '../../dominio/puertos/verificacion-correo.port';
 
 function crearUsuario(parcial: Partial<UsuarioEntity> = {}): UsuarioEntity {
   return {
@@ -28,6 +29,7 @@ describe('PerfilService (RF-04)', () => {
   let service: PerfilService;
   let usuarios: jest.Mocked<UsuarioRepository>;
   let hasher: jest.Mocked<PasswordHasher>;
+  let verificacion: jest.Mocked<VerificacionCorreoRepository>;
 
   beforeEach(async () => {
     usuarios = {
@@ -45,16 +47,28 @@ describe('PerfilService (RF-04)', () => {
       hash: jest.fn().mockResolvedValue('hash-nuevo'),
       comparar: jest.fn(),
     };
+    verificacion = {
+      estado: jest.fn(), reemplazarToken: jest.fn(), consumir: jest.fn(), cambiarCorreoYRevocar: jest.fn(),
+    };
 
     const moduleRef = await Test.createTestingModule({
       providers: [
         PerfilService,
         { provide: USUARIO_REPOSITORY, useValue: usuarios },
         { provide: PASSWORD_HASHER, useValue: hasher },
+        { provide: VERIFICACION_CORREO_REPOSITORY, useValue: verificacion },
       ],
     }).compile();
 
     service = moduleRef.get(PerfilService);
+  });
+
+  it('cambiar correo normaliza y revoca evidencia/tokens sin bloquear el perfil', async () => {
+    usuarios.buscarPorId.mockResolvedValueOnce(crearUsuario()).mockResolvedValueOnce(crearUsuario({ email: 'nueva@example.com' }));
+    usuarios.buscarPorEmail.mockResolvedValue(null);
+    const perfil = await service.actualizar('user-1', { email: ' NUEVA@EXAMPLE.COM ' });
+    expect(verificacion.cambiarCorreoYRevocar).toHaveBeenCalledWith('user-1', 'nueva@example.com');
+    expect(perfil.email).toBe('nueva@example.com');
   });
 
   it('obtener devuelve el perfil sin datos sensibles', async () => {
