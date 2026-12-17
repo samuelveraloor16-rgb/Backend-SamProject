@@ -18,3 +18,8 @@ export interface CorreoVerificacionSender { enviar(mensaje: MensajeVerificacionC
 
 export const VERIFICACION_CORREO_REPOSITORY = Symbol('VERIFICACION_CORREO_REPOSITORY');
 export const CORREO_VERIFICACION_SENDER = Symbol('CORREO_VERIFICACION_SENDER');
+export const VERIFICACION_CORREO_GATE = Symbol('VERIFICACION_CORREO_GATE');
+
+export interface VerificacionCorreoGate {
+  habilitada(): boolean;
+}

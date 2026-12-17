@@ -4,6 +4,8 @@ import {
   CORREO_VERIFICACION_SENDER,
   type CorreoVerificacionSender,
   type EstadoVerificacionCorreo,
+  VERIFICACION_CORREO_GATE,
+  type VerificacionCorreoGate,
   VERIFICACION_CORREO_REPOSITORY,
   type VerificacionCorreoRepository,
 } from '../../dominio/puertos/verificacion-correo.port';
@@ -21,6 +23,7 @@ export class VerificacionCorreoService {
   constructor(
     @Inject(VERIFICACION_CORREO_REPOSITORY) private readonly repositorio: VerificacionCorreoRepository,
     @Inject(CORREO_VERIFICACION_SENDER) private readonly correo: CorreoVerificacionSender,
+    @Inject(VERIFICACION_CORREO_GATE) private readonly gate: VerificacionCorreoGate,
   ) {}
 
   async estado(usuarioId: string): Promise<EstadoVerificacionCorreo> {
@@ -30,6 +33,7 @@ export class VerificacionCorreoService {
   }
 
   async solicitar(usuarioId: string): Promise<{ mensaje: string }> {
+    if (!this.gate.habilitada()) return { mensaje: RESPUESTA_SOLICITUD_VERIFICACION };
     const token = randomBytes(32).toString('hex');
     const destino = await this.repositorio.reemplazarToken(
       usuarioId, sha256(token), VERIFICACION_CORREO_TTL_MINUTOS,

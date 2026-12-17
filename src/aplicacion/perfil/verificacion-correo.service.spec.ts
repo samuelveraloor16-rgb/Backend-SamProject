@@ -3,6 +3,8 @@ import { Test } from '@nestjs/testing';
 import {
   CORREO_VERIFICACION_SENDER,
   type CorreoVerificacionSender,
+  VERIFICACION_CORREO_GATE,
+  type VerificacionCorreoGate,
   VERIFICACION_CORREO_REPOSITORY,
   type VerificacionCorreoRepository,
 } from '../../dominio/puertos/verificacion-correo.port';
@@ -16,13 +18,16 @@ describe('VerificacionCorreoService RF21', () => {
   let servicio: VerificacionCorreoService;
   let repo: jest.Mocked<VerificacionCorreoRepository>;
   let correo: jest.Mocked<CorreoVerificacionSender>;
+  let gate: jest.Mocked<VerificacionCorreoGate>;
   beforeEach(async () => {
     repo = { estado: jest.fn(), reemplazarToken: jest.fn(), consumir: jest.fn(), cambiarCorreoYRevocar: jest.fn() };
     correo = { enviar: jest.fn().mockResolvedValue(true) };
+    gate = { habilitada: jest.fn().mockReturnValue(true) };
     const modulo = await Test.createTestingModule({ providers: [
       VerificacionCorreoService,
       { provide: VERIFICACION_CORREO_REPOSITORY, useValue: repo },
       { provide: CORREO_VERIFICACION_SENDER, useValue: correo },
+      { provide: VERIFICACION_CORREO_GATE, useValue: gate },
     ] }).compile();
     servicio = modulo.get(VerificacionCorreoService);
   });
@@ -32,7 +37,19 @@ describe('VerificacionCorreoService RF21', () => {
     await expect(servicio.estado('u1')).resolves.toEqual({ email: 'ana@example.com', verificado: false, verificadoEn: null });
   });
 
-  it('solicitud persiste solo SHA-256, usa enlace de 256 bits y respuesta genérica', async () => {
+  it('gate OFF responde genérico sin crear/reemplazar/inutilizar token previo ni tocar transporte', async () => {
+    gate.habilitada.mockReturnValue(false);
+    await expect(servicio.solicitar('u1')).resolves.toEqual({ mensaje: RESPUESTA_SOLICITUD_VERIFICACION });
+    expect(repo.reemplazarToken).not.toHaveBeenCalled();
+    expect(repo.consumir).not.toHaveBeenCalled();
+    expect(correo.enviar).not.toHaveBeenCalled();
+
+    repo.consumir.mockResolvedValue(true);
+    await expect(servicio.confirmar('a'.repeat(64))).resolves.toEqual({ mensaje: 'Correo verificado correctamente' });
+    expect(repo.consumir).toHaveBeenCalledTimes(1);
+  });
+
+  it('gate ON persiste solo SHA-256, conserva TTL, reemplazo, transporte de prueba y respuesta genérica', async () => {
     repo.reemplazarToken.mockResolvedValue({ email: 'ana@example.com', nombre: 'Ana' });
     const respuesta = await servicio.solicitar('u1');
     expect(respuesta).toEqual({ mensaje: RESPUESTA_SOLICITUD_VERIFICACION });

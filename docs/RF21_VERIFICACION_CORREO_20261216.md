@@ -26,6 +26,10 @@ La ruta pública nunca recibe usuarioId/correo. Solicitud responde envelope gen�
 incluidos STARTTLS 587 o TLS implícito 465, certificado verificado y TLS >=1.2. Tiene gate
 propio `VERIFICACION_CORREO_ENABLED`, exacto `true`, OFF por defecto, y fábrica de
 transporte inyectable. Las pruebas usaron solo dobles; cero SMTP/Brevo real.
+El gate se evalúa antes de generar o persistir un token y antes del transporte. En OFF,
+la solicitud mantiene la misma respuesta genérica, no hace I/O SMTP y no crea, reemplaza,
+consume ni invalida un token previamente emitido mientras el gate estuvo ON. La confirmación
+de ese token existente conserva su contrato; el gate solo impide nuevas solicitudes.
 
 La evidencia productiva sustituye `SinEvidenciaCorreo` únicamente en el dispatcher RF21,
 que vuelve a resolver usuario.email justo antes de reservar I/O. No se habilitaron
