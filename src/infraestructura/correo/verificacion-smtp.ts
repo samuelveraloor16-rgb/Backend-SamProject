@@ -1,7 +1,7 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, type Provider } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import nodemailer from 'nodemailer';
-import type { CorreoVerificacionSender, MensajeVerificacionCorreo } from '../../dominio/puertos/verificacion-correo.port';
+import { CORREO_VERIFICACION_SENDER, type CorreoVerificacionSender, type MensajeVerificacionCorreo } from '../../dominio/puertos/verificacion-correo.port';
 import { smtpConfig, smtpVariablesFrom } from './smtp-config';
 
 type Transporte = { sendMail: (mensaje: Record<string, string>) => Promise<unknown> };
@@ -40,3 +40,9 @@ export class VerificacionSmtp implements CorreoVerificacionSender {
     }
   }
 }
+
+export const VERIFICACION_SMTP_PROVIDER: Provider = {
+  provide: CORREO_VERIFICACION_SENDER,
+  useFactory: (config: ConfigService) => new VerificacionSmtp(config),
+  inject: [ConfigService],
+};

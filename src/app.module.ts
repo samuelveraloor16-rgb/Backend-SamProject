@@ -59,8 +59,8 @@ import { MAILER } from './dominio/puertos/mailer.port';
 import { VerificacionCorreoService } from './aplicacion/perfil/verificacion-correo.service';
 import { VerificacionCorreoController } from './interfaces/http/verificacion-correo.controller';
 import { PrismaVerificacionCorreoRepository } from './infraestructura/repositorios/prisma-verificacion-correo.repository';
-import { CORREO_VERIFICACION_SENDER, VERIFICACION_CORREO_GATE, VERIFICACION_CORREO_REPOSITORY } from './dominio/puertos/verificacion-correo.port';
-import { VerificacionSmtp } from './infraestructura/correo/verificacion-smtp';
+import { VERIFICACION_CORREO_GATE, VERIFICACION_CORREO_REPOSITORY } from './dominio/puertos/verificacion-correo.port';
+import { VERIFICACION_SMTP_PROVIDER } from './infraestructura/correo/verificacion-smtp';
 
 @Module({
   imports: [
@@ -106,7 +106,7 @@ import { VerificacionSmtp } from './infraestructura/correo/verificacion-smtp';
     { provide: VERIFICACION_CORREO_GATE, useFactory: (config: ConfigService) => ({
       habilitada: () => config.get<string>('VERIFICACION_CORREO_ENABLED') === 'true',
     }), inject: [ConfigService] },
-    { provide: CORREO_VERIFICACION_SENDER, useClass: VerificacionSmtp },
+    VERIFICACION_SMTP_PROVIDER,
     { provide: ESPACIO_REPOSITORY, useClass: PrismaEspacioRepository },
     { provide: PROYECTO_REPOSITORY, useClass: PrismaProyectoRepository },
     { provide: TAREA_REPOSITORY, useClass: PrismaTareaRepository },
