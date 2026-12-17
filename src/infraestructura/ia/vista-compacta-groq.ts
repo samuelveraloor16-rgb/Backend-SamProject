@@ -6,11 +6,12 @@ export const MAX_BYTES_VISTA_GROQ = 4096;
 type Ruta = (string | number)[];
 /** Copia proveedor, no reemplaza resultado canónico retenido/revalidado por17A. */
 export function vistaCompactaGroq(nombre: NombreTool17A, valor: unknown, resultado: number) {
-  const d = objeto17A(valor); const rutas: Ruta[] = [];
-  const ref = (ruta: Ruta) => { rutas.push(ruta); return { resultado, ruta }; };
+  const d = objeto17A(valor); const rutas: Ruta[] = [];const referencias:Array<{id:string;resultado:number;ruta:Ruta}>=[];
+  // El proveedor recibe IDs opacos enumerados; nunca debe reconstruir rutas JSON.
+  const ref = (ruta: Ruta) => { const id=`r${resultado}_${referencias.length}`;rutas.push(ruta);referencias.push({id,resultado,ruta});return id; };
   const campo = nombre === 'obtener_resumen_proyecto' ? 'miembros' : nombre === 'carga_por_persona' ? 'personas' :
     ['listar_tareas', 'proximos_vencimientos'].includes(nombre) ? 'datos' : undefined;
-  if (!campo) return { vista: { nombre, ref: ref([]), datos: d }, rutas, parcial: '' };
+  if (!campo) return { vista: { nombre, ref: ref([]), datos: d }, rutas,referencias, parcial: '' };
   const filas = array17A(d[campo]);
   const meta = d.meta ? objeto17A(d.meta) : null;
   const total = meta ? meta.total as number : filas.length;
@@ -41,7 +42,7 @@ export function vistaCompactaGroq(nombre: NombreTool17A, valor: unknown, resulta
     nextRef:restantes>0?{ resultado, campo, offset:(pagina-1)*tamano+cantidad,
       accion:paginable?'NUEVA_CONSULTA_EXPLICITA_NO_AUTO':'REFERENCIA_RETENIDA_NO_CURSOR_RECUPERABLE' }:null } };
   if (Buffer.byteLength(JSON.stringify(vista))>MAX_BYTES_VISTA_GROQ) throw new Error('VISTA_EXCEDE_LIMITE');
-  return { vista, rutas, parcial: total>cantidad ? `${nombre}: selección parcial, página ${pagina}, ${cantidad} filas observadas de ${total}; ${anteriores} anteriores y ${restantes} posteriores sin observar. ` +
+  return { vista, rutas,referencias, parcial: total>cantidad ? `${nombre}: selección parcial, página ${pagina}, ${cantidad} filas observadas de ${total}; ${anteriores} anteriores y ${restantes} posteriores sin observar. ` +
     (paginable?'Solicite otra consulta con filtros/página explícitos; no se consultan automáticamente.':
       'Este tool no admite cursor de miembros/personas; la referencia retenida no permite recuperar otra página. Puede formular otra consulta focal mediante listados filtrados; no se promete acceso a todas las filas con este tool.') : '' };
 }

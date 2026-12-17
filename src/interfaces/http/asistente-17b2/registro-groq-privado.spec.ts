@@ -14,12 +14,12 @@ describe('Registro Groq futuro, separación registro/egreso y auth B1',()=>{
     expect(()=>prepararRegistroGroqPrivado({...config(),SAM_GROQ_AVISO_VERSION:'vieja'})).toThrow();
     expect(()=>prepararRegistroGroqPrivado({...config(),AI_GROQ_MAX_CONCURRENCY:'2'})).toThrow();
   });
-  test('grafo privado reutiliza guardas/controladores, egreso no se abre por registrar',async()=>{
-    const m=prepararRegistroGroqPrivado(config());expect(m.controllers?.map(c=>c.name)).toEqual(['AsistenteGroqController','ConsumoLocalController']);
+  test('grafo privado solo publica consentimiento; no revive la ruta Groq paralela',async()=>{
+    const m=prepararRegistroGroqPrivado(config());expect(m.controllers?.map(c=>c.name)).toEqual(['ConsentimientoGroqController']);
     const provider=m.providers?.find(x=>typeof x==='object' && 'provide' in x && typeof x.provide==='symbol' && x.provide.description==='GROQ_INTERNO') as {
       useFactory(...args:unknown[]):Promise<unknown>;
     };
     // No DB/clave reales: el mismo guard rechaza antes de construir frontera.
-    await expect(provider.useFactory({$queryRawUnsafe:async()=>[]},{},{},{})).rejects.toThrow();
+    await expect(provider.useFactory({$queryRawUnsafe:async()=>[]},{},{})).rejects.toThrow();
   });
 });

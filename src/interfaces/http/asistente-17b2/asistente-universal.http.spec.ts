@@ -146,6 +146,15 @@ describe('Universal registrado: JWT/DTO/alcance/motor canónico y cuota durable 
     const b=await enviar(app,token,body,{clave});expect(b.status).toBe(200);expect(b.headers['idempotency-replayed']).toBe('true');expect(motor).toHaveBeenCalledTimes(1);expect(consumos.get('actor-fixture')).toBe(1);
     expect((await enviar(app,token,consulta('avance'),{clave})).status).toBe(409);
   });
+  test('fallback universal comparte una sola cuota, idempotencia y continuidad durable',async()=>{
+    const ejecutar=jest.fn(async()=> 'Resultado remoto sintético validado');
+    const motor=jest.spyOn(MotorUniversalLocal.prototype,'preparar').mockResolvedValue([{ejecutar,verificar:async()=>undefined}]);
+    const clave=randomUUID(),body=consulta('¿qué debería revisar primero?');
+    const a=await enviar(app,token,body,{clave});expect(a.status).toBe(200);expect(a.body.consultaCobrada).toBe(true);expect(consumos.get('actor-fixture')).toBe(1);
+    const replay=await enviar(app,token,body,{clave});expect(replay.status).toBe(200);expect(replay.body).toEqual(a.body);expect(ejecutar).toHaveBeenCalledTimes(1);expect(motor).toHaveBeenCalledTimes(1);expect(consumos.get('actor-fixture')).toBe(1);
+    const siguiente=await enviar(app,token,{...body,conversacionId:a.body.conversacionId,turnoAnterior:1});
+    expect(siguiente.status).toBe(200);expect(siguiente.body.turno).toBe(2);expect(siguiente.body.conversacionId).toBe(a.body.conversacionId);expect(consumos.get('actor-fixture')).toBe(2);
+  });
   test('replay, historial y confirmación no entregan resultado tras revocación/flagOFF',async()=>{
     const clave=randomUUID(),body=consulta();const a=await enviar(app,token,body,{clave});expect(a.status).toBe(200);
     proyectos[0]!.espacio.asistenteActivo=false;expect((await enviar(app,token,body,{clave})).status).toBe(403);expect((await enviar(app,token,undefined,{method:'GET',url:`/api/v1/asistente/universal/conversaciones/${a.body.conversacionId}`})).status).toBe(403);

@@ -6,6 +6,11 @@ export interface PreparacionUniversal {aclaracion?:string;ejecutar():Promise<str
 export interface MotorUniversalPort {
   preparar(usuario:string,identidad:IdentidadAsistente,alcance:AlcanceUniversal,proyectos:readonly ProyectoUniversal[],pregunta:string,zona:string):Promise<PreparacionUniversal[]>;
 }
+/** Fallback opcional de interpretación. Recibe únicamente contexto resuelto por el
+ * servidor y devuelve una preparación sometida a la misma consulta durable. */
+export interface FallbackUniversalPort {
+  preparar(usuario:string,identidad:IdentidadAsistente,alcance:AlcanceUniversal,proyecto:ProyectoUniversal,pregunta:string,zona:string):Promise<PreparacionUniversal|null>;
+}
 export interface AutoridadUniversalPort extends AutoridadUniversal {
   porNombre(usuario:string,tipo:'proyecto'|'espacio',nombre:string):Promise<{alcance:{tipo:'PROYECTO'|'ESPACIO';id:string};aclaracion?:undefined}|{aclaracion:string;alcance?:undefined}>;
   revalidarEvidencias(usuario:string,evidencia:unknown):Promise<boolean>;

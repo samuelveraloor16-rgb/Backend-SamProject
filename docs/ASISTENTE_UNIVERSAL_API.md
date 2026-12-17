@@ -1,12 +1,13 @@
-# Asistente universal local — contrato para frontend
+# Asistente universal — contrato para frontend
 
-Versión: `universal-v1`, 15/12/2026. **Fuentes integradas y probadas; no desplegadas.**
+Versión: `universal-v1`, actualización 17/12/2026. El payload público no cambia.
 Requiere la migración fuente `20261215120000_asistente_universal_durable`, posterior
 a `20261215000000_cuota_reservas_locales`. La migración nueva se aplicó únicamente
 en PostgreSQL QA sintético aislado. No ejecutar migraciones operativas como parte
 de esta entrega. No hay cambios móviles, inferencias Groq, SMTP ni activación de
-otros módulos pausados. El módulo universal local sí está registrado en AppModule;
-los módulos B1/Groq y su proveedor externo no se registran por ello.
+otros módulos pausados. El módulo universal está registrado en AppModule. Un host
+servidor protegido puede añadir interpretación Groq como fallback del mismo POST;
+fuera de ese host el registro y el egreso permanecen OFF.
 
 ## Autenticación y transporte
 
@@ -74,7 +75,30 @@ otra vista cambia el contexto inicial del turno; una petición expresa prevalece
 La continuidad usa estado durable aislado por `(usuario, conversación)` y revisión
 optimista, con vigencia de24h desde el último turno confirmado. Cambiar contexto
 no amplía permisos. El intérprete es determinista/conservador; no promete entender
-cualquier frase. Consultas de escritura/desconocidas piden precisión sin egreso.
+cualquier frase. Consultas de escritura piden precisión sin egreso.
+
+La resolución es **local primero**: si el catálogo backend resuelve la pregunta, no
+se consulta proveedor externo ni se requiere su consentimiento. Solo una pregunta
+no resoluble localmente, representable por las cinco herramientas de un único
+proyecto, puede usar el fallback protegido. Alcances de varios proyectos, TAREA y
+MI_DIA no se agregan mediante el modelo.
+
+No existe una ruta Groq paralela. El fallback comparte este `Idempotency-Key`, una
+sola admisión de cuota, conversación, revisión y resultado durable. Máximo tres
+llamadas al proveedor, una tool por llamada, sin retry automático. Las cifras y el
+texto factual liberado se obtienen exclusivamente de las cinco tools backend: la
+salida remota selecciona IDs opacos de referencias ofrecidas, el servidor los
+traduce y el renderer17A vuelve a validar rutas y datos. Tool desconocida, argumentos
+extra, múltiples llamadas, refusal, respuesta incompleta, prosa factual o referencia
+no ofrecida producen503 sanitizado, nunca reparación ni cifras del modelo.
+
+Antes de cualquier egreso se revalidan JWT, contexto servidor, membresía, flag,
+consentimiento `groq-aviso-v1.0`, presupuesto y gate operativo; consentimiento y
+fencing se comprueban de nuevo en cada despacho y antes de confirmar la respuesta.
+Sin consentimiento se devuelve orientación200 gratuita (`consultaCobrada:false`),
+sin red ni aceptación automática. Retirarlo o cambiar la versión bloquea despachos
+posteriores. Si el fallback está OFF, la consulta desconocida conserva orientación
+local gratuita.
 
 ### Respuesta200 — ejemplo sintético
 
@@ -168,6 +192,22 @@ Formato `{statusCode,message,error}`, sin causas SQL ni secretos:
 
 Cuota: `{"statusCode":429,"message":"Límite de consultas del asistente alcanzado","error":"Too Many Requests"}`.
 503 sanitizado: `{"statusCode":503,"message":"Servicio no disponible","error":"Service Unavailable"}`.
+
+## Consentimiento de procesamiento externo (registro protegido)
+
+Estas rutas solo existen cuando el módulo protegido de fallback está registrado;
+no activan por sí mismas el egreso ni sustituyen los gates servidor:
+
+| Método/ruta | Entrada exacta | Respuesta200 |
+|---|---|---|
+|GET `/asistente/consentimiento`|JWT propio; sin query/body|`{"version":"groq-aviso-v1.0","aceptado":boolean}`|
+|POST `/asistente/consentimiento`|JWT propio; `{"version":"groq-aviso-v1.0"}`|mismo DTO, con `aceptado:true`|
+|DELETE `/asistente/consentimiento`|JWT propio; sin query/body|mismo DTO, con `aceptado:false`|
+
+Campos extra, versión distinta o query→400; JWT inválido→401; almacenamiento no
+acreditable→503. La retirada es idempotente. El cliente debe mostrar el aviso vigente
+y requerir una acción explícita; nunca aceptar, reenviar ni actualizar versión de
+forma automática.
 
 ## GET `/asistente/universal/consumo`
 
@@ -273,6 +313,10 @@ HTTP de las fábricas actualizadas. No se habilita por esto el endpoint Groq.
   ni se certifica coherencia completa de los tres runtimes**.
 - Typecheck/lint focales. El typecheck general tiene bloqueos previos por clientes
   Prisma generados de operación-global ausentes; no se intervienen esos módulos.
+- Integración fallback17/12/2026: pruebas focales de selección local→remoto,
+  ausencia de egreso sin consentimiento, wiring sin ruta Groq paralela y referencias
+  canónicas PASS. El ensayo remoto sintético único y la activación siguen pendientes;
+  por tanto el estado operativo del fallback permanece OFF.
 - No QA física, despliegue ni migración operativa. No pruebas repetidas atribuidas
   a las corridas antiguas que perdieron stderr; evidencias nuevas privadas conservan
   stdout/stderr/resumen/exit y parada limpia del mismo clúster sintético.

@@ -20,6 +20,7 @@ import { PrismaEspacioRepository } from './prisma-espacio.repository';
 import { PrismaMiDia } from '../mi-dia/prisma-mi-dia';
 import { validarMiDia } from '../../aplicacion/mi-dia/mi-dia.service';
 import { admiteResolucionEntidad } from '../../aplicacion/asistente/entidades-consulta-proyecto';
+import { obtenerFallbackUniversal } from '../ia/registro-fallback-universal';
 
 import type {PreparacionUniversal,EvidenciaUniversal,MotorUniversalPort} from '../../aplicacion/asistente/puertos-universal';
 export type {PreparacionUniversal,EvidenciaUniversal,MotorUniversalPort} from '../../aplicacion/asistente/puertos-universal';
@@ -64,7 +65,15 @@ export class MotorUniversalLocal implements MotorUniversalPort {
       } }];
     }
     const plan = catalogarConsultaProyecto(pregunta);
-    if (!plan && !admiteResolucionEntidad(pregunta)) return [simple('Precisa tareas, vencimientos, avance, prioridades, carga o estimación. Solo lectura; no se consume una consulta.', true)];
+    if (!plan && !admiteResolucionEntidad(pregunta)) {
+      // Las cinco tools representan un proyecto. Nunca pedir al proveedor que
+      // invente una agregación para varios proyectos ni que amplíe TAREA/MI_DIA.
+      if (proyectos.length === 1 && !['TAREA','MI_DIA','SELECCION'].includes(alcance.tipo)) {
+        const remoto = await obtenerFallbackUniversal(this.db)?.preparar(usuario, identidad, alcance, proyectos[0]!, pregunta, zona);
+        if (remoto) return [remoto];
+      }
+      return [simple('Precisa tareas, vencimientos, avance, prioridades, carga o estimación. Solo lectura; no se consume una consulta.', true)];
+    }
     const preparadas: PreparacionUniversal[] = [];
     for (const p of proyectos) {
       control.comprobar(); const acceso = new PrismaAccesoResumenProyecto(this.db);

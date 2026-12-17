@@ -38,6 +38,7 @@ export class ProveedorGroqChat implements PuertoProveedorIA {
   readonly #proyectados: EntradaProveedor17A['resultados'] = [];
   readonly #vistas: unknown[] = [];
   readonly #rutas: Array<Array<(string | number)[]>> = [];
+  readonly #referencias = new Map<string,{resultado:number;ruta:(string|number)[]}>();
   readonly #parciales: string[] = [];
   avisoParcial(): string { return this.#parciales.join('\n'); }
   constructor(private readonly config: ConfigProveedorGroq) {
@@ -58,6 +59,7 @@ export class ProveedorGroqChat implements PuertoProveedorIA {
           this.#proyectados.push(proyectado);
           const compacta = config.vistaCompacta ? vistaCompactaGroq(r.nombre, proyectado.datos, this.#cantidad) : undefined;
           this.#vistas.push(compacta?.vista ?? proyectado); this.#rutas.push(compacta?.rutas ?? [[]]);
+          for(const r of compacta?.referencias??[])this.#referencias.set(r.id,{resultado:r.resultado,ruta:r.ruta});
           if (compacta?.parcial) this.#parciales.push(compacta.parcial);
           this.#messages.push({ role: 'tool', tool_call_id: this.#pendiente, content: JSON.stringify(compacta?.vista ?? proyectado) });
           this.#pendiente = undefined; this.#cantidad++;
@@ -85,9 +87,10 @@ export class ProveedorGroqChat implements PuertoProveedorIA {
           { role: 'user', content: JSON.stringify({ resultados: config.vistaCompacta ? this.#vistas : this.#proyectados }) }]
           : [{ role: 'system', content: system }, pregunta, ...this.#messages];
         const formato = formatoFinalPrivadoB3 as { schema: unknown };
+        const schemaFinal=config.vistaCompacta?{type:'object',properties:{tipo:{type:'string',enum:['final']},referencias:{type:'array',items:{type:'string',enum:[...this.#referencias.keys()]}}},required:['tipo','referencias'],additionalProperties:false}:formato.schema;
         const cuerpo = JSON.stringify({ model: GROQ_MODEL, messages, stream: false,
           max_completion_tokens: config.maxOutputTokens, reasoning_effort: 'low', include_reasoning: false,
-          ...(final ? { response_format: { type: 'json_schema', json_schema: { name: 'referencias_b3', strict: true, schema: formato.schema } } }
+          ...(final ? { response_format: { type: 'json_schema', json_schema: { name: 'referencias_b3', strict: true, schema: schemaFinal } } }
             : { tools, tool_choice: 'auto', parallel_tool_calls: false }) });
         if (Buffer.byteLength(cuerpo) > GROQ_MAX_BYTES || typeof config.medirEntradaExacta !== 'function') throw new ErrorTransporteB2();
         const tokens = await config.medirEntradaExacta(cuerpo);
@@ -148,8 +151,18 @@ export class ProveedorGroqChat implements PuertoProveedorIA {
             item = { type: 'function_call', call_id: call.id, name: f.name, arguments: f.arguments };
           } else {
             if (choice.finish_reason !== 'stop' || (m.tool_calls !== undefined && array17A(m.tool_calls).length)) throw new ErrorTransporteB2();
+            let textoFinal=m.content;
+            if(config.vistaCompacta){
+              const f=objeto17A(parsearJsonUnicoB3(textoFinal));claves17A(f,['tipo','referencias']);
+              if(f.tipo!=='final')throw new ErrorTransporteB2();
+              const ids=array17A(f.referencias);const vistas=new Set<string>();const referencias=ids.map(raw=>{
+                if(typeof raw!=='string'||vistas.has(raw))throw new ErrorTransporteB2();vistas.add(raw);
+                const ref=this.#referencias.get(raw);if(!ref)throw new ErrorTransporteB2();return ref;
+              });
+              textoFinal=JSON.stringify({tipo:'final',referencias});
+            }
             item = { type: 'message', id: 'final-local', role: 'assistant', status: 'completed',
-              content: [{ type: 'output_text', text: m.content, annotations: [] }] };
+              content: [{ type: 'output_text', text: textoFinal, annotations: [] }] };
           }
           wireValidado = true;
           // Normalización EXPLÍCITA al parser interno acreditado; NO wire recibido/supuesto Responses.
